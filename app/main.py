@@ -260,6 +260,16 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
             raise HTTPException(status_code=404, detail="MIDI completo ainda não foi gerado.")
         return dettato_transcriber.multitrack_notes_payload(full_midi, job.multitrack, duration=job.duration)
 
+    @app.get("/api/projects/{project_id}/multitrack/tab/{track_index}")
+    def get_multitrack_tab(project_id: str, track_index: int, tuning: str = "standard_e", max_frets: int = 24):
+        """MusicXML tab of one track of the full-song MIDI (the MIDI view renders it with AlphaTab)."""
+        job, job_dir = load(project_id)
+        try:
+            path = projects.multitrack_track_tab(job, job_dir, track_index, tuning, max_frets)
+        except PartError as exc:
+            raise part_error(exc)
+        return FileResponse(path, media_type="application/vnd.recordare.musicxml+xml")
+
     @app.get("/api/projects/{project_id}/harmony")
     def get_harmony(project_id: str):
         """The cached harmony analysis, or null when it has not been run yet."""

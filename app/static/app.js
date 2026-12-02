@@ -3,7 +3,7 @@
 //   #/p/<project>               project: waveform, mark and name the parts, analysis (Dettato / Demucs)
 //   #/p/<project>/part/<part>   part: practise the excerpt (loop, slower) and get its tab
 
-/* global WaveSurfer, alphaTab, MidiPlayer, PianoRoll */
+/* global WaveSurfer, alphaTab, MidiPlayer, PianoRoll, TabSync */
 
 const ROLE_TAGS = {
   rhythm: "base",
@@ -48,8 +48,6 @@ const els = {
   projectList: $("projectList"),
   projectEmpty: $("projectEmpty"),
   // project
-  projNameInput: $("projNameInput"),
-  projMeta: $("projMeta"),
   projBpmInput: $("projBpmInput"),
   projectStatus: $("projectStatus"),
   projWave: $("projWave"),
@@ -73,7 +71,6 @@ const els = {
   draftCancelBtn: $("draftCancelBtn"),
   partList: $("partList"),
   partEmpty: $("partEmpty"),
-  analysisBox: $("analysisBox"),
   analysisSummary: $("analysisSummary"),
   mtSummary: $("mtSummary"),
   multitrackBtn: $("multitrackBtn"),
@@ -86,8 +83,6 @@ const els = {
   mixerBox: $("mixerBox"),
   multitrackTracks: $("multitrackTracks"),
   // part
-  partNameInput: $("partNameInput"),
-  partMeta: $("partMeta"),
   partDeleteBtn: $("partDeleteBtn"),
   partWave: $("partWave"),
   partPlayBtn: $("partPlayBtn"),
@@ -241,7 +236,11 @@ function setBusy(busy) {
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "p" && parts[1]) {
-    return { view: parts[2] === "part" && parts[3] ? "part" : "project", projectId: parts[1], partId: parts[3] || null };
+    if (parts[2] === "part" && parts[3]) return { view: "part", projectId: parts[1], partId: parts[3] };
+    if (parts[2] === "midi") return { view: "midi", projectId: parts[1], partId: null };
+    // "Letra e cifra" / "Harmonia": the song view with only that panel below the player
+    const mode = { letra: "lyrics", harmonia: "harmony" }[parts[2]] || "study";
+    return { view: "project", mode, projectId: parts[1], partId: null };
   }
   return { view: "projects" };
 }
@@ -268,7 +267,14 @@ async function route() {
       state.peaks = null;
     }
     state.partId = r.partId;
+    state.mode = r.view === "project" ? r.mode : r.view === "midi" ? "midi" : "study";
+    document.body.dataset.mode = state.mode;
     if (r.view === "part" && !currentPart()) {
+      navigate(`#/p/${r.projectId}`);
+      return;
+    }
+    // the MIDI mode needs a prepared song: while the pipeline still runs, it shows in the default mode
+    if (r.view === "midi" && await pipelineNeeded()) {
       navigate(`#/p/${r.projectId}`);
       return;
     }
@@ -280,7 +286,8 @@ async function route() {
         showPipeline(false);
         await renderProjectView();
       }
-    } else await renderPartView();
+    } else if (r.view === "midi") await renderMidiView();
+    else await renderPartView();
   } catch (err) {
     showView("projects");
     await loadProjectList();
@@ -325,14 +332,12 @@ async function pipelineNeeded() {
 }
 
 function showPipeline(on) {
-  const section = document.querySelector('[data-view="project"]');
+  // .view: <body> carries data-view too (showView), and it comes first in document order
+  const section = document.querySelector('.view[data-view="project"]');
   section.classList.toggle("is-processing", on);
   show($("pipelineCard"), on);
   if (on) {
-    const p = state.project;
-    els.projNameInput.value = p.name;
-    els.projBpmInput.value = p.detected_bpm;
-    els.projMeta.textContent = `${fmtClock(p.duration, 0)} · ${p.original_filename}`;
+    renderBpm();
   }
 }
 
@@ -479,7 +484,7 @@ async function pipelineLyricsSearch(projectId) {
       job.steps.sync = "done";
       job.syncNote = "já sincronizada";
       job.steps.tags = "skipped";
-      job.tagsNote = "a letra já estava pronta: edite as partes na aba \"Letra e cifra\"";
+      job.tagsNote = "a letra já estava pronta: edite as partes em \"Letra e cifra\"";
       return false;
     }
     if (current.draft && current.draft.text.trim()) {
@@ -493,7 +498,7 @@ async function pipelineLyricsSearch(projectId) {
     const wanted = normTitle(query);
     job.lyricsResults = results.filter((r) => normTitle(r.title) === wanted);
     if (!job.lyricsResults.length) {
-      finish("skipped", `nenhuma letra no Genius com o nome exato "${query}": pesquise na aba "Letra e cifra"`);
+      finish("skipped", `nenhuma letra no Genius com o nome exato "${query}": pesquise em "Letra e cifra"`);
       return false;
     }
     job.steps.lyrics = "waiting";
@@ -770,8 +775,32 @@ function showView(view) {
   cancelCountIn();
   state.view = view;
   document.querySelectorAll(".view").forEach((v) => show(v, v.dataset.view === view));
+  document.body.dataset.view = view;
   renderBreadcrumbs();
+  renderModeSwitch();
   window.scrollTo({ top: 0 });
+}
+
+// ---------- modes in the header: Player / Letra e cifra / Harmonia (song player + one panel) and MIDI (DAW) ----------
+
+const modeSwitch = $("modeSwitch");
+
+function renderModeSwitch() {
+  const p = state.project;
+  show(modeSwitch, !!p && state.view !== "projects");
+  if (!p) return;
+  // a part is a page of the default mode
+  const mode = state.view === "project" || state.view === "midi" ? state.mode : "study";
+  const base = `#/p/${p.job_id}`;
+  const hrefs = { study: base, lyrics: `${base}/letra`, harmony: `${base}/harmonia`, midi: `${base}/midi` };
+  for (const a of modeSwitch.querySelectorAll(".mode-btn")) {
+    const on = a.dataset.mode === mode;
+    a.href = hrefs[a.dataset.mode];
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  show($("modeMidiDot"), !hasMultitrack());
 }
 
 // ---------- count-in: 3 or 5 clicks at the song's tempo before playing ----------
@@ -878,17 +907,85 @@ function playWithCountIn(btn, rate, play) {
 
 function renderBreadcrumbs() {
   els.breadcrumbs.innerHTML = "";
-  const crumbs = [["Projetos", "#/"]];
-  if (state.project && state.view !== "projects") crumbs.push([state.project.name, `#/p/${state.project.job_id}`]);
-  const part = state.view === "part" && currentPart();
-  if (part) crumbs.push([part.name, null]);
-  crumbs.forEach(([label, href], idx) => {
-    if (idx > 0) els.breadcrumbs.append(el("span", { class: "crumb-sep" }, "›"));
-    const last = idx === crumbs.length - 1;
-    els.breadcrumbs.append(last
-      ? el("span", { class: "crumb current", "aria-current": "page" }, label)
-      : el("a", { class: "crumb available", href }, label));
+  const p = state.project && state.view !== "projects" ? state.project : null;
+  const part = p && state.view === "part" ? currentPart() : null;
+  els.breadcrumbs.append(p
+    ? el("a", { class: "crumb available", href: "#/" }, "Projetos")
+    : el("span", { class: "crumb current", "aria-current": "page" }, "Projetos"));
+  if (!p) return;
+  els.breadcrumbs.append(el("span", { class: "crumb-sep" }, "›"));
+  const songInfo = `${fmtClock(p.duration, 0)} · ${p.original_filename}`;
+  if (part) {
+    els.breadcrumbs.append(
+      el("a", { class: "crumb available", href: `#/p/${p.job_id}`, title: songInfo }, p.name),
+      el("span", { class: "crumb-sep" }, "›"),
+      crumbNameInput(part.name, 60, `Parte ${fmtRange(part.start, part.end)}`, "Nome da parte", renamePart));
+  } else {
+    els.breadcrumbs.append(crumbNameInput(p.name, 80, songInfo, "Nome da música", renameProject));
+  }
+}
+
+/** The current page's name, editable in place: click, type, Enter saves, Esc cancels. */
+function crumbNameInput(value, maxlength, info, label, save) {
+  const input = el("input", {
+    type: "text",
+    class: "crumb current crumb-input",
+    value,
+    maxlength: String(maxlength),
+    spellcheck: "false",
+    autocomplete: "off",
+    "aria-label": label,
+    "aria-current": "page",
+    title: `${info}
+Clique para renomear`,
   });
+  const fit = () => { input.size = Math.max(4, input.value.length + 1); };
+  fit();
+  input.addEventListener("input", fit);
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") input.blur();
+    else if (e.key === "Escape") {
+      input.value = value;
+      fit();
+      input.blur();
+    }
+  });
+  input.addEventListener("change", async () => {
+    const name = input.value.trim();
+    if (!name || name === value) {
+      input.value = value;
+      fit();
+      return;
+    }
+    await save(name);
+    renderBreadcrumbs();
+  });
+  return input;
+}
+
+function statusBannerForView() {
+  return state.view === "part" ? els.partStatus : state.view === "midi" ? els.analysisStatus : els.projectStatus;
+}
+
+async function renameProject(name) {
+  try {
+    state.project = await patchJson(projectUrl(), { name });
+  } catch (err) {
+    banner(statusBannerForView(), `Erro ao renomear: ${err.message}`, "error");
+  }
+}
+
+async function renamePart(name) {
+  const part = currentPart();
+  if (!part) return;
+  try {
+    const data = await patchJson(projectUrl(`/parts/${part.part_id}`), { name });
+    state.project = { ...state.project, parts: data.job.parts };
+    if (typeof renderPartList === "function") renderPartList();
+  } catch (err) {
+    banner(statusBannerForView(), `Erro ao renomear: ${err.message}`, "error");
+  }
 }
 
 function stopAllAudio() {
@@ -920,16 +1017,17 @@ async function loadSystemInfo() {
     state.device = info.device;
     const mem = info.gpu_memory_mb ? ` ${Math.round(info.gpu_memory_mb / 1024)} GB` : "";
     if (info.device === "cuda") {
-      els.deviceBadge.textContent = `⚡ GPU: ${info.gpu_name}${mem}`;
+      els.deviceBadge.textContent = "GPU";
       els.deviceBadge.className = "device-badge gpu";
-      els.deviceBadge.title = `Dettato e Demucs rodam na GPU (CUDA ${info.torch_cuda}, PyTorch ${info.torch_version}).`;
+      els.deviceBadge.title = `${info.gpu_name}${mem}: Dettato e Demucs rodam na GPU (CUDA ${info.torch_cuda}, PyTorch ${info.torch_version}).`;
     } else {
-      els.deviceBadge.textContent = info.gpu_name ? `⚠ CPU: ${info.gpu_name} sem CUDA` : "⚠ CPU (sem GPU NVIDIA)";
+      els.deviceBadge.textContent = "CPU";
       els.deviceBadge.className = "device-badge cpu";
-      els.deviceBadge.title = info.hint || "Dettato e Demucs vão rodar na CPU (lento).";
+      els.deviceBadge.title = `${info.gpu_name ? `${info.gpu_name} sem CUDA. ` : "Sem GPU NVIDIA. "}${info.hint || "Dettato e Demucs vão rodar na CPU (lento)."}`;
     }
   } catch {
-    els.deviceBadge.textContent = "Dispositivo desconhecido";
+    els.deviceBadge.textContent = "?";
+    els.deviceBadge.title = "Dispositivo desconhecido";
   }
 }
 
@@ -1189,10 +1287,8 @@ async function renderProjectView() {
   PE.disableDrag = null;
   hide(peEls.panel);
   hide(els.projectStatus);
-  restoreTab();
-  els.projNameInput.value = p.name;
-  els.projBpmInput.value = p.detected_bpm;
-  els.projMeta.textContent = `${fmtClock(p.duration, 0)} · ${p.original_filename}`;
+  showModePanel();
+  renderBpm();
   renderAnalysis();
   renderPartList();
   SRC.open = false;
@@ -1214,24 +1310,27 @@ async function renderProjectView() {
     syncPartLane();
     navPlayhead(t);
     updateSheet(t);
+    renderSheetTransport(t);
     lyricOverlayNow(t);
     if (!prIsMidiPlaying()) prUpdateTime(t, w.ws.isPlaying());
   };
   $("projTimeTotal").textContent = fmtClock(p.duration);
-  $("projBpmLcd").textContent = p.detected_bpm ? String(Math.round(p.detected_bpm * 10) / 10) : "–";
   w.onTime(0);
   const playing = (on) => {
     els.projPlayBtn.classList.toggle("is-playing", on);
     els.projPlayBtn.setAttribute("aria-label", on ? "Pause" : "Play");
-    $("sheetPlayBtn").innerHTML = on ? "&#10074;&#10074; Pause" : "&#9654; Play";
+    lEls.playBtn.classList.toggle("is-playing", on);
+    lEls.playBtn.setAttribute("aria-label", on ? "Pause" : "Play");
   };
   playing(false);
   w.ws.on("play", () => {
     playing(true);
+    syncLoopRows();
     if (!prIsMidiPlaying()) prUpdateTime(w.ws.getCurrentTime(), true);
   });
   w.ws.on("pause", () => {
     playing(false);
+    syncLoopRows();
     if (!prIsMidiPlaying()) prUpdateTime(w.ws.getCurrentTime(), false);
   });
   for (const ev of ["scroll", "zoom", "redraw", "redrawcomplete"]) w.ws.on(ev, () => {
@@ -1245,6 +1344,7 @@ async function renderProjectView() {
     syncPartLane();
     navPlayhead(t);
     updateSheet(t);
+    renderSheetTransport(t);
     lyricOverlayNow(t);
     if (!prIsMidiPlaying()) prUpdateTime(t, w.ws.isPlaying());
   });
@@ -1913,83 +2013,30 @@ new ResizeObserver(() => {
   navUpdate();
 }).observe(navEls.track);
 
-// ---------- project: tabs (Partes / Letra / Harmonia / Análise) + sticky player ----------
+// ---------- song modes below the sticky player: Player (parts) / Letra e cifra / Harmonia ----------
+// (#/p/<id>, #/p/<id>/letra, #/p/<id>/harmonia: the same player, one panel each; MIDI is a view of its own)
 
-const TABS = ["parts", "lyrics", "harmony", "analysis"];
-const tabsEl = $("projTabs");
+const MODE_PANELS = { study: "parts", lyrics: "lyrics", harmony: "harmony" };
 const playerCard = $("playerCard");
 
-function tabStorageKey() {
-  return `escritab.tab.${state.project ? state.project.job_id : ""}`;
-}
-
-/** Show one tab panel; remembered per project (localStorage is a convenience: may be unavailable). */
-function openTab(name, remember = true) {
-  if (!TABS.includes(name)) name = "parts";
-  for (const b of tabsEl.querySelectorAll(".tab")) {
-    const on = b.dataset.tab === name;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
-    b.tabIndex = on ? 0 : -1;
-  }
+function showModePanel() {
+  const name = MODE_PANELS[state.mode] || "parts";
   for (const panel of document.querySelectorAll("[data-tab-panel]")) show(panel, panel.dataset.tabPanel === name);
-  if (name === "analysis" && PR.instance) {
-    PR.instance.resize();
-    requestAnimationFrame(() => PR.instance && PR.instance.resize());
-  }
-  if (remember) {
-    try {
-      localStorage.setItem(tabStorageKey(), name);
-    } catch {
-      /* private mode / blocked storage */
-    }
-  }
 }
 
-function restoreTab() {
-  let name = null;
-  try {
-    name = localStorage.getItem(tabStorageKey());
-  } catch {
-    /* ignore */
-  }
-  openTab(name || "parts", false);
-}
-
-/** After switching, keep the tab bar just under the sticky player instead of deep inside the old panel. */
-function revealTabs() {
-  if (tabsEl.getBoundingClientRect().top < 0) tabsEl.scrollIntoView({ block: "start" });
-}
-
-tabsEl.addEventListener("click", (e) => {
-  const b = e.target.closest(".tab");
-  if (!b) return;
-  openTab(b.dataset.tab);
-  revealTabs();
-});
-tabsEl.addEventListener("keydown", (e) => {
-  const order = [...tabsEl.querySelectorAll(".tab")];
-  const i = order.indexOf(document.activeElement);
-  if (i < 0) return;
-  let j = null;
-  if (e.key === "ArrowRight") j = (i + 1) % order.length;
-  else if (e.key === "ArrowLeft") j = (i - 1 + order.length) % order.length;
-  else if (e.key === "Home") j = 0;
-  else if (e.key === "End") j = order.length - 1;
-  if (j === null) return;
-  e.preventDefault();
-  order[j].focus();
-  openTab(order[j].dataset.tab);
-});
-
-// height of the sticky player, so the tab bar scrolls to just below it
+// height of the sticky player (the chord sheet fits in what it leaves of the screen)
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--player-h", `${playerCard.offsetHeight}px`);
 }).observe(playerCard);
-// shadow under the player only while it is stuck to the top
+// the header (breadcrumbs + modes) stays on top: the sticky player sits right under it
+const subbar = document.querySelector(".topbar");
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--subbar-h", `${subbar.offsetHeight}px`);
+}).observe(subbar);
+// shadow under the player only while it is stuck under that bar
 new IntersectionObserver(([entry]) => {
-  playerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < 0);
-}).observe($("playerSentinel"));
+  playerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < subbar.offsetHeight);
+}, { rootMargin: `-${subbar.offsetHeight}px 0px 0px 0px` }).observe($("playerSentinel"));
 
 // ---------- project: selected section + loop ----------
 
@@ -2023,6 +2070,7 @@ function setSelection(s) {
   renderSelectionBar();
   navUpdate();
   prSyncSelection();
+  syncStructureSelection();
 }
 
 /** The waveform loops only when a section is selected AND "Repetir trecho" is on. */
@@ -2681,7 +2729,6 @@ function renderPartList() {
   const parts = state.project.parts;
   els.partList.innerHTML = "";
   show(els.partEmpty, parts.length === 0);
-  $("tabPartsCount").textContent = parts.length ? String(parts.length) : "";
   for (const part of parts) {
     const ready = !!part.artifacts.musicxml;
     const status = ready
@@ -2843,23 +2890,30 @@ els.snapCheck.addEventListener("change", () => {
   }
 });
 
-els.projNameInput.addEventListener("change", async () => {
-  const name = els.projNameInput.value.trim();
-  if (!name) {
-    els.projNameInput.value = state.project.name;
-    return;
-  }
-  try {
-    state.project = await patchJson(projectUrl(), { name });
-    renderBreadcrumbs();
-  } catch (err) {
-    banner(els.projectStatus, `Erro ao renomear: ${err.message}`, "error");
+// BPM: edited right in the transport display (comma or dot; Enter saves, Esc cancels)
+function fmtBpm(bpm) {
+  return bpm ? String(Math.round(bpm * 10) / 10).replace(".", ",") : "–";
+}
+function renderBpm() {
+  const bpm = state.project && state.project.detected_bpm;
+  els.projBpmInput.value = fmtBpm(bpm);
+  els.projBpmInput.size = Math.max(3, els.projBpmInput.value.length);
+}
+els.projBpmInput.addEventListener("focus", () => els.projBpmInput.select());
+els.projBpmInput.addEventListener("input", () => {
+  els.projBpmInput.size = Math.max(3, els.projBpmInput.value.length);
+});
+els.projBpmInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") els.projBpmInput.blur();
+  else if (e.key === "Escape") {
+    renderBpm();
+    els.projBpmInput.blur();
   }
 });
 els.projBpmInput.addEventListener("change", async () => {
-  const bpm = Number(els.projBpmInput.value);
-  if (!(bpm > 20 && bpm < 320)) {
-    els.projBpmInput.value = state.project.detected_bpm;
+  const bpm = Number(els.projBpmInput.value.replace(",", ".").trim());
+  if (!(bpm > 20 && bpm < 320) || !state.project) {
+    renderBpm();
     return;
   }
   try {
@@ -2867,6 +2921,7 @@ els.projBpmInput.addEventListener("change", async () => {
   } catch (err) {
     banner(els.projectStatus, `Erro ao salvar o BPM: ${err.message}`, "error");
   }
+  renderBpm();
 });
 
 // ---------- project: analysis (Dettato full song / Demucs stems) ----------
@@ -2898,11 +2953,8 @@ function renderAnalysis() {
   if (tracks.length) parts.push("MIDI completo pronto");
   if (stems.length) parts.push("stems prontas");
   els.analysisSummary.textContent = parts.length ? `· ${parts.join(" · ")}` : "· falta analisar";
-  // open while there is nothing to transcribe from, so the next step is obvious
-  show($("tabAnalysisDot"), !tracks.length && !stems.length);
-
-  show(els.mixerBox, tracks.length > 0);
-  renderMixer();
+  renderModeSwitch();  // the dot on "MIDI" while there is no MIDI yet
+  if (state.view === "midi") renderMidiDaw();
   if (harmonyIsCurrent()) renderHarmony();  // new stems / MIDI: suggest re-analysing
 }
 
@@ -2918,40 +2970,160 @@ function trackMeta(t) {
     : `${t.note_count} notas · ${t.lowest_note || "?"}–${t.highest_note || "?"}`);
 }
 
-function renderMixer() {
-  els.multitrackTracks.innerHTML = "";
-  for (const t of state.project.multitrack || []) {
-    const ms = el("span", { class: "track-ms" });
-    for (const [kind, label, title] of [["mute", "M", "Silenciar no player"], ["solo", "S", "Ouvir só esta faixa"]]) {
-      ms.append(el("button", {
-        type: "button",
-        class: `ms-btn ms-${kind}`,
-        title,
-        dataset: { track: String(t.index), kind },
-      }, label));
+// ---------- MIDI mode (DAW): transport + tracks (S / M / eye) + piano roll ----------
+// What you hear is what you see: the piano roll shows the audible tracks (the soloed ones, or every
+// track that is not muted) minus the ones hidden with the eye. A soloed track always shows, so
+// soloing the drums plays only the drums AND shows only the drums.
+
+const MIX = { sig: "", muted: new Set(), soloed: new Set(), hidden: new Set() };
+const EYE_SVG = '<svg class="ico-eye" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+  + '<svg class="ico-eye-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M3 3l18 18"/></svg>';
+
+function mixTracks() {
+  return (state.project && state.project.multitrack) || [];
+}
+
+/** New project or new transcription (the track indices may have changed): everything audible again. */
+function mixReset(sig) {
+  const tracks = mixTracks();
+  MIX.sig = sig;
+  MIX.muted = new Set();
+  MIX.soloed = new Set();
+  // the drums stretch the pitch range over the melody: hidden (still audible) when there is something else to read
+  const melodic = tracks.some((t) => !t.is_drum && t.note_count > 0);
+  MIX.hidden = new Set(melodic ? tracks.filter((t) => t.is_drum).map((t) => t.index) : []);
+}
+
+function mixAudible(i) {
+  return MIX.soloed.size ? MIX.soloed.has(i) : !MIX.muted.has(i);
+}
+function mixVisible(i) {
+  return MIX.soloed.size ? MIX.soloed.has(i) : !MIX.muted.has(i) && !MIX.hidden.has(i);
+}
+function mixVisibleSet() {
+  return new Set(mixTracks().filter((t) => mixVisible(t.index)).map((t) => t.index));
+}
+
+/** Push the mix to the synth (what plays) and to the piano roll (what shows). */
+function mixApply() {
+  if (sound.player && sound.player.midi) sound.player.setMix(MIX.muted, MIX.soloed);
+  PR.selected = mixVisibleSet();
+  if (PR.instance) PR.instance.setSelectedTracks(PR.selected);
+  renderMixState();
+  mtTabSchedule();
+}
+
+function renderMixState() {
+  for (const row of els.multitrackTracks.querySelectorAll(".daw-track")) {
+    const i = Number(row.dataset.track);
+    row.classList.toggle("is-silent", !mixAudible(i));
+    row.classList.toggle("is-shown", mixVisible(i));
+    for (const b of row.querySelectorAll(".ms-btn")) {
+      const k = b.dataset.kind;
+      const on = k === "mute" ? MIX.muted.has(i) : k === "solo" ? MIX.soloed.has(i) : !MIX.hidden.has(i);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
     }
-    const label = trackLabel(t);
-    if (typeof PianoRoll !== "undefined") {
-      label.prepend(el("span", {
-        class: "track-color-dot",
-        style: `background:${PianoRoll.trackColor(t.index)}`,
-        "aria-hidden": "true",
-      }));
-    }
-    els.multitrackTracks.append(el("div", { class: "track-row mixer-row" + (t.is_drum ? " is-drum" : "") }, label, trackMeta(t), ms));
   }
+  const tracks = mixTracks();
+  const audible = tracks.filter((t) => mixAudible(t.index));
+  $("mpMixLcd").textContent = audible.length === tracks.length ? "Tudo"
+    : !audible.length ? "Nada"
+      : audible.length === 1 ? audible[0].name
+        : `${audible.length} de ${tracks.length} faixas`;
+}
+
+function renderMidiDaw() {
+  const tracks = mixTracks();
+  show($("midiEmpty"), !tracks.length);
+  show(els.mixerBox, tracks.length > 0);
+  const sig = `${state.project ? state.project.job_id : ""}:${tracks.map((t) => `${t.index}:${t.name}`).join(",")}`;
+  if (MIX.sig !== sig) mixReset(sig);
+  els.multitrackTracks.innerHTML = "";
+  const btn = (kind, label, title) => el("button", { type: "button", class: `ms-btn ms-${kind}`, title, "aria-pressed": "false", dataset: { kind } }, label);
+  for (const t of tracks) {
+    const color = typeof PianoRoll !== "undefined" ? PianoRoll.trackColor(t.index) : "var(--primary)";
+    const eye = btn("eye", null, "Mostrar / esconder no piano roll (continua tocando)");
+    eye.innerHTML = EYE_SVG;
+    els.multitrackTracks.append(el("div", {
+      class: "daw-track" + (t.is_drum ? " is-drum" : ""),
+      style: `--tc:${color}`,
+      dataset: { track: String(t.index) },
+    },
+    el("span", { class: "daw-track-color", "aria-hidden": "true" }),
+    el("div", { class: "daw-track-info", title: "Duplo clique: ouvir e ver só esta faixa" }, trackLabel(t), trackMeta(t)),
+    el("div", { class: "daw-track-btns" },
+      eye,
+      btn("mute", "M", "Silenciar (some também do piano roll)"),
+      btn("solo", "S", "Isolar: tocar e mostrar só as faixas isoladas. Alt+clique: só esta"))));
+  }
+  renderMixState();
   mpLoadSong();
   prLoadNotes();
+  mtTabSchedule();
 }
+
+/** Solo only this track, or clear the solo when it already is the only one. */
+function mixSoloOnly(i) {
+  MIX.soloed = MIX.soloed.size === 1 && MIX.soloed.has(i) ? new Set() : new Set([i]);
+  mixApply();
+}
+
+els.multitrackTracks.addEventListener("click", (e) => {
+  const b = e.target.closest(".ms-btn");
+  if (!b) return;
+  const i = Number(b.closest(".daw-track").dataset.track);
+  const k = b.dataset.kind;
+  if (k === "solo" && e.altKey) {
+    mixSoloOnly(i);
+    return;
+  }
+  const set = k === "mute" ? MIX.muted : k === "solo" ? MIX.soloed : MIX.hidden;
+  if (set.has(i)) set.delete(i);
+  else set.add(i);
+  mixApply();
+});
+els.multitrackTracks.addEventListener("dblclick", (e) => {
+  const info = e.target.closest(".daw-track-info");
+  if (!info) return;
+  window.getSelection()?.removeAllRanges();
+  mixSoloOnly(Number(info.closest(".daw-track").dataset.track));
+});
+
+document.querySelectorAll("[data-mix-pick]").forEach((b) => {
+  b.addEventListener("click", () => {
+    const tracks = mixTracks();
+    const mode = b.dataset.mixPick;
+    MIX.muted = new Set();
+    MIX.soloed = new Set();
+    if (mode === "all") MIX.hidden = new Set();
+    else if (mode === "nodrums") MIX.muted = new Set(tracks.filter((t) => t.is_drum).map((t) => t.index));
+    else if (mode === "guitar") {
+      const isG = (t) => t.is_guitar || t.role === "lead" || t.role === "lead_candidate" || t.role === "rhythm";
+      MIX.soloed = new Set(tracks.filter(isG).map((t) => t.index));
+    }
+    mixApply();
+  });
+});
+
+async function renderMidiView() {
+  const p = state.project;
+  sel.cur = null;
+  hide(els.analysisStatus);
+  renderAnalysis();  // the processing card + the DAW
+  loadHarmony();     // the key: highlights the notes of the scale in the piano roll
+}
+
+$("midiEmptyBtn").addEventListener("click", () => runMultitrack());
 
 async function runMultitrack() {
   if (state.busy || !state.project) return;
   setBusy(true);
-  els.multitrackBtn.disabled = true;
-  openTab("analysis");
+  els.multitrackBtn.disabled = $("midiEmptyBtn").disabled = true;
+  $("midiProcess").open = true;
   banner(els.analysisStatus, onDevice(
-    "Transcrevendo a música inteira com Dettato na GPU... você já pode marcar as partes enquanto isso.",
-    "Transcrevendo a música inteira com Dettato na CPU... pode levar vários minutos. Você já pode marcar as partes."), "busy");
+    "Transcrevendo a música inteira com Dettato na GPU...",
+    "Transcrevendo a música inteira com Dettato na CPU... pode levar vários minutos."), "busy");
   const projectId = state.project.job_id;
   try {
     const data = await postJson(`/api/projects/${projectId}/multitrack`, { split_guitar_roles: els.splitRolesCheck.checked });
@@ -2965,7 +3137,7 @@ async function runMultitrack() {
   } catch (err) {
     banner(els.analysisStatus, `Erro: ${err.message}`, "error");
   } finally {
-    els.multitrackBtn.disabled = false;
+    els.multitrackBtn.disabled = $("midiEmptyBtn").disabled = false;
     setBusy(false);
   }
 }
@@ -2974,19 +3146,18 @@ async function runSeparate(model) {
   if (state.busy || !state.project) return;
   setBusy(true);
   els.separateBtn.disabled = true;
-  openTab("analysis");
+  $("midiProcess").open = true;
   banner(els.analysisStatus, onDevice(
-    "Separando as stems com Demucs na GPU... você já pode marcar as partes enquanto isso.",
-    "Separando as stems com Demucs na CPU... pode levar vários minutos. Você já pode marcar as partes."), "busy");
+    "Separando as stems com Demucs na GPU...",
+    "Separando as stems com Demucs na CPU... pode levar vários minutos."), "busy");
   const projectId = state.project.job_id;
   try {
     const data = await postJson(`/api/projects/${projectId}/separate`, { model: model || els.separateModelSelect.value });
     if (state.project && state.project.job_id === projectId) {
       state.project = { ...data.job, parts: state.project.parts };
       renderAnalysis();
-      if (state.view === "project") setProjSource(projWave ? projWave.stem : "");
     }
-    banner(els.analysisStatus, `Stems separadas (${data.device}). Escolha a stem em cada parte, ou ouça-a em "Áudio".`);
+    banner(els.analysisStatus, `Stems separadas (${data.device}). Ouça-as em "Áudio" (no player da música) ou escolha a stem em cada parte.`);
   } catch (err) {
     banner(els.analysisStatus, `Erro: ${err.message}`, "error");
   } finally {
@@ -3110,7 +3281,7 @@ function renderHarmony() {
   if (!h) {
     hEls.meta.textContent = hasStems() || hasMultitrack()
       ? "Descobre o tom, o campo harmônico e os acordes da música."
-      : "Descobre o tom, o campo harmônico e os acordes. Fica mais preciso depois de separar as stems (na aba \"MIDI\").";
+      : "Descobre o tom, o campo harmônico e os acordes. Fica mais preciso depois de separar as stems (modo MIDI, em \"Processamento\").";
     renderChordUIs();
     prSyncHarmony();
     return;
@@ -3183,15 +3354,34 @@ function renderLoops(h) {
       if (i) seq.append(el("span", { class: "loop-arrow" }, "→"));
       seq.append(el("span", { class: "loop-chord" }, el("strong", {}, c), el("small", {}, loop.numerals[i])));
     });
+    const name = `Progressão ${loop.chords.join(" → ")}`;
     hEls.loops.append(el("button", {
       type: "button",
       class: "loop-row",
-      title: "Ouvir a primeira ocorrência em loop",
-      onclick: () => playSelectionLoop({
-        kind: "range", name: `Progressão ${loop.chords.join(" → ")}`,
-        start: loop.starts[0], end: loop.ends[0], color: RANGE_COLOR,
-      }),
+      dataset: { loop: name },
+      title: "Ouvir a primeira ocorrência em loop (clique de novo para parar)",
+      onclick: () => {
+        // the Harmonia mode has no player on screen: the row itself is the play / stop button
+        if (loopPlaying(name)) {
+          projWave.ws.pause();
+          return;
+        }
+        playSelectionLoop({ kind: "range", name, start: loop.starts[0], end: loop.ends[0], color: RANGE_COLOR });
+      },
     }, seq, el("span", { class: "badge" }, `${loop.count}×`), el("span", { class: "muted small" }, `1ª vez em ${fmtClock(loop.starts[0], 0)}`)));
+  }
+  syncLoopRows();
+}
+
+function loopPlaying(name) {
+  return !!(projWave && projWave.ws.isPlaying() && sel.cur && sel.cur.kind === "range" && sel.cur.name === name);
+}
+/** Highlight the progression that is playing (called on play / pause of the song player). */
+function syncLoopRows() {
+  for (const row of document.querySelectorAll("#harmonyCard [data-loop]")) {
+    const on = loopPlaying(row.dataset.loop);
+    row.classList.toggle("is-playing", on);
+    row.setAttribute("aria-pressed", String(on));
   }
 }
 
@@ -3199,16 +3389,26 @@ function renderOutside(h) {
   hEls.outside.innerHTML = "";
   show(hEls.outsideSection, h.outside.length > 0);
   for (const o of h.outside.slice(0, 8)) {
+    const name = `Acorde ${o.label}`;
     hEls.outside.append(el("button", {
       type: "button",
       class: "outside-row",
-      title: "Ir para a primeira vez que ele aparece",
-      onclick: () => projWave && projWave.ws.setTime(o.first),
+      dataset: { loop: name },
+      title: "Ouvir em loop a primeira vez que ele aparece (clique de novo para parar)",
+      onclick: () => {
+        if (loopPlaying(name)) {
+          projWave.ws.pause();
+          return;
+        }
+        const start = Math.max(0, o.first - 1);
+        playSelectionLoop({ kind: "range", name, start, end: Math.min(state.project.duration, o.first + 3), color: RANGE_COLOR });
+      },
     },
       el("span", { class: "outside-chord" }, el("strong", {}, o.label), el("small", {}, o.numeral)),
       el("span", { class: "outside-text" }, o.explain),
       el("span", { class: "muted small" }, `${o.count}× · ${o.seconds.toFixed(1)} s`)));
   }
+  syncLoopRows();
 }
 
 /** Chords inside [start, end): consecutive repeats merged. */
@@ -3442,7 +3642,7 @@ async function loadLyrics() {
 function applyLyricsPrefill(projectId) {
   if (L.openLyrics !== projectId) return;
   L.openLyrics = null;
-  if (L.data && L.data.lyrics) openTab("lyrics");
+  if (L.data && L.data.lyrics && state.mode !== "lyrics") navigate(`#/p/${projectId}/letra`);
 }
 
 async function runLyrics(useText) {
@@ -3808,7 +4008,37 @@ gEls.form.addEventListener("submit", (e) => {
   e.preventDefault();
   searchGenius();
 });
+// "Letra e cifra": a small transport of its own (the song player is hidden in that mode) driving the same audio
 lEls.playBtn.addEventListener("click", () => els.projPlayBtn.click());
+$("sheetStopBtn").addEventListener("click", () => els.projStopBtn.click());
+$("sheetFromStartBtn").addEventListener("click", () => playProjectFromStart());
+const sheetSeek = { el: $("sheetSeek"), dragging: false };
+
+function sheetSeekFill() {
+  sheetSeek.el.style.setProperty("--fill", `${Number(sheetSeek.el.value) / 10}%`);
+}
+/** Time, chord and position bar of the lyrics transport (from the song player's clock). */
+function renderSheetTransport(t) {
+  const dur = (state.project && state.project.duration) || 0;
+  lEls.time.textContent = fmtClock(t, 0);
+  $("sheetTimeTotal").textContent = fmtClock(dur, 0);
+  const h = harmonyIsCurrent() ? H.data : null;
+  const i = h ? chordIndexAt(t) : -1;
+  $("sheetChordLcd").textContent = i >= 0 ? h.chords[i].label : "–";
+  if (dur && !sheetSeek.dragging) {
+    sheetSeek.el.value = String(Math.round((t / dur) * 1000));
+    sheetSeekFill();
+  }
+}
+sheetSeek.el.addEventListener("input", () => {
+  sheetSeek.dragging = true;
+  sheetSeekFill();
+});
+sheetSeek.el.addEventListener("change", () => {
+  sheetSeek.dragging = false;
+  const dur = (state.project && state.project.duration) || 0;
+  if (projWave && dur) projWave.ws.setTime((Number(sheetSeek.el.value) / 1000) * dur);
+});
 
 /** Sheet options (speed, filter, numerals, follow) stay folded once the lyrics are synced. */
 function setSheetOpts(open, remember = true) {
@@ -3837,7 +4067,7 @@ function lyricsHintText() {
   const p = state.project;
   const parts = [];
   if (!p.stems.vocals && !p.is_isolated_stem) {
-    parts.push("Sem a stem de vocais o Whisper ouve a música inteira e erra mais: separe as stems na aba \"MIDI\" antes.");
+    parts.push("Sem a stem de vocais o Whisper ouve a música inteira e erra mais: separe as stems em MIDI › Processamento antes.");
   }
   parts.push("Mantenha uma linha por verso; tags como [Verse] e [Chorus] viram títulos de seção.");
   parts.push(`Leva uns ${Math.max(1, Math.round((p.duration / 60) * 0.5))}–${Math.max(2, Math.round((p.duration / 60) * 0.6))} min com GPU. Na primeira vez o modelo é baixado (~1,5 GB).`);
@@ -3906,13 +4136,49 @@ function renderStructure() {
       type: "button",
       class: `chip section-chip${s.kind === "instrumental" ? " is-instrumental" : ""}${exists ? " is-saved" : ""}`,
       title: `${fmtClock(s.start)}–${fmtClock(s.end)} · ${SECTION_SOURCE[s.source] || ""}${s.why ? ` (${s.why})` : ""}${exists ? " · já é uma parte" : ""}\nClique para ouvir em loop`,
-      onclick: () => playSelectionLoop({ kind: "range", name: s.name, start: s.start, end: s.end, color: RANGE_COLOR }),
+      dataset: { section: `${s.start}:${s.end}` },
+      "aria-pressed": "false",
+      onclick: () => {
+        // a second click on the selected section clears it (the song plays on, whole)
+        if (sectionIsSelected(s)) clearSectionSelection();
+        else playSelectionLoop({ kind: "range", name: s.name, start: s.start, end: s.end, color: RANGE_COLOR });
+      },
     }, s.name, s.source === "inferred" ? el("span", { class: "section-guess", "aria-label": "inferido" }, "≈") : null,
       el("small", {}, fmtClock(s.start, 0))));
   }
   $("sectionsToPartsBtn").disabled = sections.every((s) =>
     saved.some((p) => p.name === s.name && Math.abs(p.start - s.start) < 1 && Math.abs(p.end - s.end) < 1));
+  syncStructureSelection();
 }
+
+function sectionIsSelected(s) {
+  const c = sel.cur;
+  return !!c && Math.abs(c.start - s.start) < 0.05 && Math.abs(c.end - s.end) < 0.05;
+}
+
+/** Selected section of the structure: highlighted chip + "Repetindo X · Limpar seleção" (called from setSelection). */
+function syncStructureSelection() {
+  for (const chip of $("songStructureList").querySelectorAll(".section-chip")) {
+    const [start, end] = chip.dataset.section.split(":").map(Number);
+    const on = sectionIsSelected({ start, end });
+    chip.classList.toggle("is-active", on);
+    chip.setAttribute("aria-pressed", String(on));
+  }
+  show($("sectionActive"), !!sel.cur);
+  $("sectionActiveName").textContent = sel.cur ? sel.cur.name : "";
+  $("sectionActive").classList.toggle("is-looping", !!sel.cur && els.loopCheck.checked);
+}
+
+function clearSectionSelection() {
+  els.loopCheck.checked = false;
+  setSelection(null);
+}
+$("sectionClearBtn").addEventListener("click", clearSectionSelection);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || state.view !== "project" || state.mode !== "lyrics" || !sel.cur) return;
+  if (e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  clearSectionSelection();
+});
 
 $("sectionsToPartsBtn").addEventListener("click", async () => {
   if (!state.project) return;
@@ -4014,6 +4280,8 @@ function renderSheet(ctx = SU.project) {
   ctx.curRow = -1;
   const seek = (t) => {
     const w = ctx.getWave();
+    // a line outside the repeated section ends the selection (otherwise the loop would pull back into it)
+    if (ctx === SU.project && sel.cur && (t < sel.cur.start - 0.2 || t > sel.cur.end)) clearSectionSelection();
     if (w) w.ws.setTime(Math.max(0, t));
   };
   const items = L.data.sheet;
@@ -4612,7 +4880,6 @@ els.maxFretsInput.addEventListener("change", () => selectedScale() && drawFretbo
 
 async function renderPartView() {
   const part = currentPart();
-  els.partNameInput.value = part.name;
   renderPartMeta();
   hide(els.partStatus);
   setPartRateUi(100);
@@ -4684,7 +4951,6 @@ async function renderPartView() {
 
 function renderPartMeta() {
   const part = currentPart();
-  els.partMeta.textContent = `${fmtRange(part.start, part.end)} · ${state.project.detected_bpm} BPM`;
   $("partLcdRange").textContent = fmtRange(part.start, part.end);
   $("partBpmLcd").textContent = state.project.detected_bpm ? Math.round(state.project.detected_bpm) : "–";
   els.partStartInput.value = part.start.toFixed(2);
@@ -4947,7 +5213,10 @@ els.partStopBtn.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest("input, textarea, select, button, a, [contenteditable]")) return;
-  const btn = state.view === "project" ? els.projPlayBtn : state.view === "part" ? els.partPlayBtn : null;
+  // "Harmonia" has no player (its progressions play on click); "Letra e cifra" plays from the sheet's own button
+  const btn = state.view === "project" ? (state.mode === "harmony" ? null : els.projPlayBtn)
+    : state.view === "part" ? els.partPlayBtn
+      : state.view === "midi" ? mpEls.play : null;
   if (!btn) return;
   e.preventDefault();
   btn.click();
@@ -4976,10 +5245,11 @@ $("projFromStartBtn").addEventListener("click", playProjectFromStart);
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Home" || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (state.view !== "part" && state.view !== "project") return;
+  if (!["part", "project", "midi"].includes(state.view) || (state.view === "project" && state.mode === "harmony")) return;
   if (e.target.closest("input, textarea, select, [contenteditable]")) return;
   e.preventDefault();
   if (state.view === "part") playPartFromStart();
+  else if (state.view === "midi") mpEls.fromStart.click();
   else playProjectFromStart();
 });
 function setPartRateUi(pct) {
@@ -5084,28 +5354,12 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty("--part-player-h", `${partPlayerCard.offsetHeight}px`);
 }).observe(partPlayerCard);
 new IntersectionObserver(([entry]) => {
-  partPlayerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < 0);
-}).observe($("partPlayerSentinel"));
+  partPlayerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < subbar.offsetHeight);
+}, { rootMargin: `-${subbar.offsetHeight}px 0px 0px 0px` }).observe($("partPlayerSentinel"));
 els.partSource.addEventListener("change", () => {
   if (!partWave) return;
   switchSource(partWave, els.partSource.value);
   partWave.ws.once("ready", () => partWave && partWave.ws.setPlaybackRate(Number(els.partRate.value) / 100, true));
-});
-
-els.partNameInput.addEventListener("change", async () => {
-  const part = currentPart();
-  const name = els.partNameInput.value.trim();
-  if (!part || !name) {
-    if (part) els.partNameInput.value = part.name;
-    return;
-  }
-  try {
-    const data = await patchJson(projectUrl(`/parts/${part.part_id}`), { name });
-    state.project = { ...state.project, parts: data.job.parts };
-    renderBreadcrumbs();
-  } catch (err) {
-    banner(els.partStatus, `Erro ao renomear: ${err.message}`, "error");
-  }
 });
 
 els.partRangeSaveBtn.addEventListener("click", async () => {
@@ -5134,7 +5388,25 @@ els.partRangeSaveBtn.addEventListener("click", async () => {
     if (partWave && end > start) setExcerpt(partWave, start, end);
   }));
 
+// "⋯" in the part transport: rare actions (delete) out of the way
+const partMore = { btn: $("partMoreBtn"), menu: $("partMoreMenu") };
+function togglePartMore(open = partMore.menu.classList.contains("hidden")) {
+  show(partMore.menu, open);
+  partMore.btn.setAttribute("aria-expanded", String(open));
+}
+partMore.btn.addEventListener("click", () => togglePartMore());
+document.addEventListener("click", (e) => {
+  if (!partMore.menu.classList.contains("hidden") && !e.target.closest(".tp-more")) togglePartMore(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !partMore.menu.classList.contains("hidden")) {
+    togglePartMore(false);
+    partMore.btn.focus();
+  }
+});
+
 els.partDeleteBtn.addEventListener("click", async () => {
+  togglePartMore(false);
   const part = currentPart();
   if (!part || !confirm(`Excluir a parte "${part.name}" e a tablatura dela?`)) return;
   try {
@@ -5284,6 +5556,7 @@ const mpEls = {
   drums: $("mpDrumKit"),
   play: $("mpPlayBtn"),
   stop: $("mpStopBtn"),
+  fromStart: $("mpFromStartBtn"),
   seek: $("mpSeek"),
   time: $("mpTime"),
   timeTotal: $("mpTimeTotal"),
@@ -5441,6 +5714,7 @@ function mpReset() {
 }
 
 async function mpLoadSong() {
+  if (state.view !== "midi") return;  // the synth only lives in the MIDI mode
   const midiName = state.project && (state.project.artifacts || {}).multitrack_midi;
   const tracks = (state.project && state.project.multitrack) || [];
   if (!midiName || !tracks.length) {
@@ -5453,7 +5727,7 @@ async function mpLoadSong() {
     : !sound.fonts.some((f) => f.general_midi)
       ? `Nenhuma SoundFont General MIDI encontrada em ${sound.dirs.join(", ") || "./soundfonts"}. Coloque um .sf2 (ex.: GeneralUser GS) lá ou defina ESCRITAB_SOUNDFONTS.`
       : null;
-  mpEls.play.disabled = mpEls.stop.disabled = Boolean(problem);
+  mpEls.play.disabled = mpEls.stop.disabled = mpEls.fromStart.disabled = Boolean(problem);
   if (problem) {
     banner(mpEls.status, problem, "error");
     return;
@@ -5468,6 +5742,7 @@ async function mpLoadSong() {
         channel: t.is_drum ? 9 : MELODIC_CHANNELS[melodicIdx++ % MELODIC_CHANNELS.length],
       })),
     );
+    sound.player.setMix(MIX.muted, MIX.soloed);  // setSong starts with everything audible
   } catch (err) {
     banner(mpEls.status, `Erro ao carregar o MIDI: ${err.message}`, "error");
   }
@@ -5506,27 +5781,32 @@ function fmtTime(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Length of the song in seconds: the MIDI's once FluidSynth has parsed it, the audio's before that. */
+function mpDuration() {
+  const p = sound.player;
+  if (p && p.total) return p.seconds(p.total);
+  return (state.project && state.project.duration) || 0;
+}
+
 function mpRender() {
   const p = sound.player;
   if (!p) return;
   mpEls.play.classList.toggle("is-playing", p.playing);
   mpEls.play.setAttribute("aria-label", p.playing ? "Pause" : "Play");
-  mpEls.seek.disabled = !p.total;
-  if (p.total && !sound.dragging) mpEls.seek.value = String(Math.round((p.position / p.total) * 1000));
+  const dur = mpDuration();
+  const now = p.midi ? p.currentSeconds() : 0;
+  mpEls.seek.disabled = !p.midi || !dur;
+  if (dur && !sound.dragging) mpEls.seek.value = String(Math.round((now / dur) * 1000));
   mpSeekFill();
-  mpEls.time.textContent = p.total ? fmtTime(p.seconds(p.position)) : "0:00";
-  mpEls.timeTotal.textContent = p.total ? fmtTime(p.seconds(p.total)) : "0:00";
-  els.multitrackTracks.querySelectorAll(".ms-btn").forEach((b) => {
-    const i = Number(b.dataset.track);
-    b.classList.toggle("active", b.dataset.kind === "mute" ? p.muted.has(i) : p.soloed.has(i));
-  });
+  mpEls.time.textContent = fmtTime(now);
+  mpEls.timeTotal.textContent = fmtTime(dur);
   if (p.playing) {
     prStartSync();
+    if (MT.pendingForceScroll) mtTabUpdateTime(now, true);
   } else {
     prStopSync();
-    if (PR.instance && !(projWave && projWave.ws && projWave.ws.isPlaying())) {
-      prUpdateTime(p.currentSeconds(), false);
-    }
+    if (PR.instance && p.midi) prUpdateTime(now, false);
+    mtTabUpdateTime(p.midi ? now : 0, false);
   }
 }
 
@@ -5552,7 +5832,22 @@ mpEls.play.addEventListener("click", async () => {
   }
 });
 
-mpEls.stop.addEventListener("click", () => sound.player && sound.player.stop());
+// DAW-style stop: stops where it is (Play continues from there); a second click goes back to the start
+mpEls.stop.addEventListener("click", () => {
+  const p = sound.player;
+  if (!p) return;
+  if (p.playing) p.pause();
+  else {
+    mtMarkSeek();
+    p.seek(0);
+  }
+});
+mpEls.fromStart.addEventListener("click", () => {
+  if (sound.player && sound.player.midi) {
+    mtMarkSeek();
+    sound.player.seek(0);
+  }
+});
 
 mpEls.seek.addEventListener("input", () => {
   sound.dragging = true;
@@ -5561,7 +5856,11 @@ mpEls.seek.addEventListener("input", () => {
 mpEls.seek.addEventListener("change", () => {
   sound.dragging = false;
   const p = sound.player;
-  if (p && p.total) p.seek(Math.round((Number(mpEls.seek.value) / 1000) * p.total));
+  const dur = mpDuration();
+  if (p && p.midi && dur) {
+    mtMarkSeek();
+    p.seek(p.ticksAtSeconds((Number(mpEls.seek.value) / 1000) * dur));
+  }
 });
 
 [mpEls.base, mpEls.rhythm, mpEls.lead, mpEls.drums].forEach((sel) => {
@@ -5578,14 +5877,6 @@ mpEls.seek.addEventListener("change", () => {
   });
 });
 
-els.multitrackTracks.addEventListener("click", (e) => {
-  const b = e.target.closest(".ms-btn");
-  if (!b || !sound.player) return;
-  e.preventDefault(); // the row is a <label>: do not toggle the tab checkbox
-  const i = Number(b.dataset.track);
-  if (b.dataset.kind === "mute") sound.player.toggleMute(i);
-  else sound.player.toggleSolo(i);
-});
 
 mpEls.tabFont.addEventListener("change", () => {
   savePrefs();
@@ -5596,7 +5887,6 @@ mpEls.tabFont.addEventListener("change", () => {
 
 const prEls = {
   box: $("pianoRollBox"),
-  chips: $("prTrackChips"),
   zoomOut: $("prZoomOutBtn"),
   zoomIn: $("prZoomInBtn"),
   fitPart: $("prFitPartBtn"),
@@ -5634,8 +5924,10 @@ function prStartSync() {
   if (PR.rafId != null) return;
   const step = () => {
     PR.rafId = null;
-    if (!PR.instance || !prIsMidiPlaying()) return;
-    prUpdateTime(sound.player.currentSeconds(), true);
+    if (!prIsMidiPlaying()) return;
+    const sec = sound.player.currentSeconds();
+    prUpdateTime(sec, true);
+    mtTabUpdateTime(sec, true);
     PR.rafId = requestAnimationFrame(step);
   };
   PR.rafId = requestAnimationFrame(step);
@@ -5659,14 +5951,7 @@ function prTuningInfo() {
   const maxFrets = (selPart && selPart.tab_params && selPart.tab_params.max_frets)
     || Number(els.maxFretsInput && els.maxFretsInput.value)
     || 24;
-  return { pitches, maxFrets };
-}
-
-function prDefaultSelected(tracks) {
-  const hasNotes = (t) => (Array.isArray(t.notes) ? t.notes.length : Number(t.note_count) || 0) > 0;
-  const melodic = tracks.filter((t) => !t.is_drum && hasNotes(t)).map((t) => t.index);
-  const fallback = tracks.filter(hasNotes).map((t) => t.index);
-  return new Set(melodic.length ? melodic : fallback);
+  return { id: found ? found.id : "standard_e", pitches, maxFrets };
 }
 
 function prMappedParts() {
@@ -5731,39 +6016,6 @@ function prRenderTooltip(note, clientX, clientY) {
   prEls.tooltip.style.top = `${y}px`;
 }
 
-function prRenderChips() {
-  if (!prEls.chips || typeof PianoRoll === "undefined") return;
-  prEls.chips.innerHTML = "";
-  for (const t of PR.tracks) {
-    const color = PianoRoll.trackColor(t.index);
-    const active = PR.selected.has(t.index);
-    const roleTag = ROLE_TAGS[t.role];
-    const chip = el("button", {
-      type: "button",
-      class: "pr-chip" + (active ? " active" : ""),
-      style: `--tc:${color}`,
-      "aria-pressed": String(active),
-      title: "Clique: mostrar/ocultar · Alt+clique ou duplo clique: isolar instrumento",
-      onclick: (e) => {
-        if (e.altKey) PR.selected = new Set([t.index]);
-        else if (PR.selected.has(t.index)) PR.selected.delete(t.index);
-        else PR.selected.add(t.index);
-        if (PR.instance) PR.instance.setSelectedTracks(PR.selected);
-        prRenderChips();
-      },
-      ondblclick: () => {
-        PR.selected = new Set([t.index]);
-        if (PR.instance) PR.instance.setSelectedTracks(PR.selected);
-        prRenderChips();
-      },
-    },
-      el("span", { class: "pr-chip-dot", "aria-hidden": "true" }),
-      el("span", {}, t.name));
-    if (roleTag) chip.append(el("span", { class: "pr-chip-role" }, roleTag));
-    prEls.chips.append(chip);
-  }
-}
-
 function prChannelForTrack(trackIndex, isDrum) {
   if (isDrum) return 9;
   const p = sound.player;
@@ -5803,7 +6055,6 @@ function prReset() {
   PR.tracks = [];
   PR.duration = 0;
   PR.selected = new Set();
-  if (prEls.chips) prEls.chips.innerHTML = "";
   if (prEls.tooltip) hide(prEls.tooltip);
   if (prEls.status) hide(prEls.status);
   if (prEls.box) hide(prEls.box);
@@ -5835,18 +6086,16 @@ async function prLoadNotes() {
     if (!state.project || state.project.job_id !== projectId || PR.sig !== sig) return;
     PR.tracks = data.tracks || [];
     PR.duration = Number(data.duration) || proj.duration || 0;
-    PR.selected = prDefaultSelected(PR.tracks);
+    PR.selected = mixVisibleSet();
     if (!PR.instance) {
       PR.instance = new PianoRoll(prEls.canvas, {
         onSeek: (t) => {
-          if (sound.player && sound.player.playing) {
-            sound.player.seek(sound.player.ticksAtSeconds(t));
-            return;
-          }
-          if (projWave && projWave.ws) projWave.ws.setTime(t);
-          else prUpdateTime(t, false);
-          if (sound.player && sound.player.total) {
-            sound.player.seek(sound.player.ticksAtSeconds(t));
+          // the synth's onState redraws the playhead (also when paused)
+          mtMarkSeek();
+          if (sound.player && sound.player.midi) sound.player.seek(sound.player.ticksAtSeconds(t));
+          else {
+            prUpdateTime(t, false);
+            mtTabUpdateTime(t, false);
           }
         },
         onSelectPart: (part) => {
@@ -5871,40 +6120,23 @@ async function prLoadNotes() {
     });
     PR.instance.setSelectedTracks(PR.selected);
     PR.instance.resize();
-    prRenderChips();
     prSyncSelection();
+    mtRefreshIndices();
     if (prIsMidiPlaying()) {
-      prUpdateTime(sound.player.currentSeconds(), true);
+      const curSec = sound.player.currentSeconds();
+      prUpdateTime(curSec, true);
+      mtTabUpdateTime(curSec, true);
       prStartSync();
-    } else if (projWave && projWave.ws) {
-      prUpdateTime(projWave.ws.getCurrentTime(), projWave.ws.isPlaying());
     } else {
-      prUpdateTime(0, false);
+      const curSec = sound.player && sound.player.midi ? sound.player.currentSeconds() : 0;
+      prUpdateTime(curSec, false);
+      mtTabUpdateTime(curSec, false);
     }
   } catch (err) {
     if (PR.sig === sig) PR.sig = "";
     banner(prEls.status, `Erro ao carregar notas do Piano Roll: ${err.message}`, "error");
   }
 }
-
-document.querySelectorAll("[data-pr-pick]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    if (!PR.instance) return;
-    const mode = btn.dataset.prPick;
-    if (mode === "melodic") {
-      const m = PR.tracks.filter((t) => !t.is_drum && (t.notes || []).length > 0).map((t) => t.index);
-      PR.selected = new Set(m.length ? m : PR.tracks.filter((t) => !t.is_drum).map((t) => t.index));
-    } else if (mode === "guitar") {
-      const isG = (t) => t.is_guitar || t.role === "lead" || t.role === "lead_candidate";
-      const g = PR.tracks.filter((t) => isG(t) && (t.notes || []).length > 0).map((t) => t.index);
-      PR.selected = new Set(g.length ? g : PR.tracks.filter(isG).map((t) => t.index));
-    } else {
-      PR.selected = new Set();
-    }
-    PR.instance.setSelectedTracks(PR.selected);
-    prRenderChips();
-  });
-});
 
 if (prEls.zoomOut) prEls.zoomOut.addEventListener("click", () => PR.instance && PR.instance.zoomBy(1 / 1.35));
 if (prEls.zoomIn) prEls.zoomIn.addEventListener("click", () => PR.instance && PR.instance.zoomBy(1.35));
@@ -5918,6 +6150,433 @@ if (prEls.fitPart) {
 if (prEls.fitAll) prEls.fitAll.addEventListener("click", () => PR.instance && PR.instance.fitAll());
 if (prEls.follow) prEls.follow.addEventListener("change", () => PR.instance && PR.instance.setFollow(prEls.follow.checked));
 if (prEls.scale) prEls.scale.addEventListener("change", () => PR.instance && PR.instance.setHighlightScale(prEls.scale.checked));
+
+// ---------- tab of the active tracks (end of the MIDI view) ----------
+// One AlphaTab score per track that is playing and shown in the piano roll (drums have no tab).
+// The server turns the track's notes into a tab over the whole song (bass on 4 strings), cached.
+// Synchronized live with MidiPlayer via TabSync (bar highlight, active beat box, smooth needle, viewport scroll, click-to-seek).
+
+const mtEls = {
+  box: $("mtTabBox"),
+  list: $("mtTabList"),
+  status: $("mtTabStatus"),
+  summary: $("mtTabSummary"),
+  follow: $("mtTabFollowCheck"),
+};
+// open: tracks whose tab the user opened (kept open when the mix changes); closed by default
+const MT = {
+  sig: "",
+  entries: new Map(),
+  timer: null,
+  gen: 0,
+  open: new Set(),
+  beatMap: null,
+  beatMapSig: "",
+  lastSec: 0,
+  isPlaying: false,
+  pendingForceScroll: false,
+};
+
+function mtCurrentSec() {
+  return sound.player && sound.player.midi ? sound.player.currentSeconds() : MT.lastSec;
+}
+
+function mtMarkSeek() {
+  MT.pendingForceScroll = true;
+  for (const entry of MT.entries.values()) {
+    entry.holdScrollUntil = 0;
+    entry.scrolledSysIdx = -1;
+  }
+}
+
+function mtEnsureBeatMap() {
+  if (typeof TabSync === "undefined" || !state.project) return null;
+  const p = state.project;
+  const beats = p.beats || [];
+  const dur = Math.max(mpDuration(), Number(p.duration) || 0);
+  const sig = `${p.job_id}:${p.detected_bpm || 0}:${beats.length}:${beats[0] ?? ""}:${beats[beats.length - 1] ?? ""}:${dur.toFixed(2)}`;
+  if (MT.beatMap && MT.beatMapSig === sig) return MT.beatMap;
+  MT.beatMapSig = sig;
+  MT.beatMap = TabSync.createBeatMap(beats, p.detected_bpm || 120, dur);
+  return MT.beatMap;
+}
+
+function mtRawTrackNotes(trackIndex) {
+  const found = (PR.tracks || []).find((tr) => tr.index === trackIndex);
+  return found && Array.isArray(found.notes) ? found.notes : null;
+}
+
+function mtSoundingPitchesAt(trackIndex, sec) {
+  if (PR.instance && Array.isArray(PR.instance.tracks) && typeof PianoRoll !== "undefined") {
+    const tr = PR.instance.tracks.find((t) => t.index === trackIndex);
+    if (!tr) return [];
+    const [s, e] = PianoRoll.visibleNoteRange(tr.notes, tr.maxEndPrefix, sec, sec);
+    const pitches = [];
+    for (let i = s; i < e; i++) {
+      const n = tr.notes[i];
+      if (n[0] <= sec && sec < n[1] && !pitches.includes(n[2])) pitches.push(n[2]);
+    }
+    return pitches.sort((a, b) => a - b);
+  }
+  const raw = mtRawTrackNotes(trackIndex);
+  if (!raw) return [];
+  const pitches = [];
+  for (const n of raw) {
+    if (n[0] <= sec && sec < n[1] && !pitches.includes(n[2])) pitches.push(n[2]);
+  }
+  return pitches.sort((a, b) => a - b);
+}
+
+function mtRebuildEntryIndex(entry) {
+  if (!entry || !entry.api || !entry.api.score || typeof TabSync === "undefined") return;
+  const surf = entry.host.querySelector(".at-surface") || entry.host;
+  entry.surfX = surf ? surf.offsetLeft : 0;
+  entry.surfY = surf ? surf.offsetTop : 0;
+  entry.wrapOffsetTop = entry.wrap ? entry.wrap.offsetTop : 0;
+  entry.index = TabSync.buildScoreIndex(
+    entry.api.score,
+    entry.api.boundsLookup,
+    mtEnsureBeatMap(),
+    mtRawTrackNotes(entry.track.index),
+  );
+  entry.lastBarIdx = -1;
+  entry.lastBeatKey = "";
+  entry.scrolledSysIdx = -1;
+}
+
+function mtRefreshIndices() {
+  MT.beatMapSig = "";
+  for (const entry of MT.entries.values()) {
+    if (entry.api && entry.api.score) mtRebuildEntryIndex(entry);
+  }
+  mtTabUpdateTime(mtCurrentSec(), prIsMidiPlaying());
+}
+
+function mtPlaceTabEntry(entry, sec, isPlaying, forceScroll = false) {
+  if (!entry || typeof TabSync === "undefined") return;
+  const bmap = mtEnsureBeatMap();
+  const pitches = mtSoundingPitchesAt(entry.track.index, sec);
+  const sounding = pitches.length > 0;
+  entry.section.classList.toggle("is-sounding", sounding && isPlaying);
+
+  const loc = entry.index ? TabSync.locateAtTime(entry.index, sec) : null;
+  let badge = "";
+  if (isPlaying || sec > 0.02) {
+    if (loc) {
+      badge = loc.afterEnd
+        ? `Comp. ${loc.displayBar} · fim`
+        : loc.beforeStart
+          ? `Entrada · Comp. ${loc.displayBar || 1}`
+          : `Comp. ${loc.displayBar}.${loc.displayBeat}`;
+    } else if (bmap) {
+      const bb = TabSync.barBeatAt(bmap, sec);
+      badge = bb.beforeStart ? "Entrada" : `Comp. ${bb.bar}.${bb.beat}`;
+    }
+    if (sounding && typeof PianoRoll !== "undefined") {
+      const useFlats = Boolean(PR.instance && PR.instance.useFlats);
+      const names = pitches.slice(0, 3).map((p) => PianoRoll.noteLabel(p, useFlats, false).short);
+      if (pitches.length > 3) names.push(`+${pitches.length - 3}`);
+      badge = badge ? `${badge} · ${names.join(" ")}` : names.join(" ");
+    }
+  }
+  if (entry.lastBadge !== badge) {
+    entry.lastBadge = badge;
+    entry.posBadge.textContent = badge;
+  }
+
+  if (!entry.section.open || !loc || !loc.barBox) {
+    if (entry.cursorsEl && (!loc || !loc.barBox)) hide(entry.cursorsEl);
+    return;
+  }
+
+  entry.cursorsEl.classList.remove("hidden");
+  entry.cursorsEl.classList.toggle("is-paused", !isPlaying);
+  entry.cursorsEl.classList.toggle("is-ended", Boolean(loc.afterEnd));
+
+  const ox = entry.surfX || 0;
+  const oy = entry.surfY || 0;
+  if (entry.lastBarIdx !== loc.mIdx) {
+    entry.lastBarIdx = loc.mIdx;
+    entry.barEl.style.transform = `translate3d(${ox + loc.barBox.x}px, ${oy + loc.barBox.y}px, 0)`;
+    entry.barEl.style.width = `${loc.barBox.w}px`;
+    entry.barEl.style.height = `${loc.barBox.h}px`;
+  }
+
+  const beatKey = loc.noteBox ? `${loc.mIdx}:${loc.activeBeatIdx}` : "";
+  if (entry.lastBeatKey !== beatKey) {
+    entry.lastBeatKey = beatKey;
+    if (loc.noteBox) {
+      entry.noteEl.classList.remove("hidden");
+      entry.noteEl.style.transform = `translate3d(${ox + loc.noteBox.x}px, ${oy + loc.noteBox.y}px, 0)`;
+      entry.noteEl.style.width = `${loc.noteBox.w}px`;
+      entry.noteEl.style.height = `${loc.noteBox.h}px`;
+    } else {
+      entry.noteEl.classList.add("hidden");
+    }
+  }
+
+  entry.beatEl.style.transform = `translate3d(${(ox + loc.needleX).toFixed(2)}px, ${oy + loc.barBox.y}px, 0)`;
+  entry.beatEl.style.height = `${loc.barBox.h}px`;
+
+  const followOn = !mtEls.follow || mtEls.follow.checked;
+  const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (followOn && !loc.afterEnd && (forceScroll || (isPlaying && nowMs >= entry.holdScrollUntil))) {
+    if (forceScroll || entry.scrolledSysIdx !== loc.sysIdx) {
+      entry.scrolledSysIdx = loc.sysIdx;
+      const topInVp = (entry.wrapOffsetTop || 0) + oy + loc.barBox.y;
+      const target = TabSync.computeScrollTarget(
+        entry.viewport.scrollTop,
+        entry.viewport.clientHeight,
+        topInVp,
+        loc.barBox.h,
+      );
+      if (target !== null && typeof entry.viewport.scrollTo === "function") {
+        entry.viewport.scrollTo({ top: target, behavior: isPlaying && !forceScroll ? "smooth" : "auto" });
+      } else if (target !== null) {
+        entry.viewport.scrollTop = target;
+      }
+    }
+  }
+}
+
+function mtTabUpdateTime(sec, isPlaying, forceScroll = false) {
+  MT.lastSec = Math.max(0, Number(sec) || 0);
+  MT.isPlaying = Boolean(isPlaying);
+  const doForce = forceScroll || MT.pendingForceScroll;
+  MT.pendingForceScroll = false;
+  if (state.view !== "midi" || !MT.entries.size) return;
+  for (const entry of MT.entries.values()) {
+    mtPlaceTabEntry(entry, MT.lastSec, MT.isPlaying, doForce);
+  }
+}
+
+function mtTabTracks() {
+  return mixTracks().filter((t) => !t.is_drum && t.note_count > 0 && mixVisible(t.index));
+}
+
+function mtTabSchedule() {
+  clearTimeout(MT.timer);
+  MT.timer = setTimeout(mtTabRender, 450);  // clicking through M / S / eye re-renders once
+}
+
+function mtTabClear() {
+  for (const entry of MT.entries.values()) {
+    if (entry.api) {
+      try { entry.api.destroy(); } catch { /* already gone */ }
+    }
+  }
+  MT.entries.clear();
+  mtEls.list.innerHTML = "";
+}
+
+/** Draw one track's tab (only when its section is opened). */
+function mtTabLoad(entry, url, gen) {
+  if (entry.loaded || gen !== MT.gen) return;
+  entry.loaded = true;
+  const status = entry.statusEl;
+  if (typeof alphaTab === "undefined") {
+    banner(status, "O AlphaTab não carregou (sem internet para baixar do CDN?).", "error");
+    return;
+  }
+  banner(status, "Gerando a tablatura...", "busy");
+  entry.scrollOnLoad = mtCurrentSec() > 0.05 || prIsMidiPlaying();
+  const api = new alphaTab.AlphaTabApi(entry.host, {
+    core: { file: url, fontDirectory: `${ALPHATAB_CDN}/font/` },
+    player: {
+      enablePlayer: false,
+      playerMode: alphaTab.PlayerMode ? alphaTab.PlayerMode.Disabled : 0,
+      enableCursor: false,
+      enableUserInteraction: false,
+      scrollMode: alphaTab.ScrollMode ? alphaTab.ScrollMode.Off : 0,
+    },
+  });
+  entry.api = api;
+  const onLayoutReady = () => {
+    if (gen !== MT.gen) return;
+    hide(status);
+    mtRebuildEntryIndex(entry);
+    mtPlaceTabEntry(entry, mtCurrentSec(), prIsMidiPlaying(), entry.scrollOnLoad);
+    entry.scrollOnLoad = false;
+  };
+  if (api.postRenderFinished) {
+    api.renderFinished.on(() => hide(status));
+    api.postRenderFinished.on(onLayoutReady);
+  } else {
+    api.renderFinished.on(() => setTimeout(onLayoutReady, 0));
+  }
+  api.error.on((err) => {
+    console.error("[EscriTab] AlphaTab (MIDI)", err);
+    banner(status, `Não foi possível gerar a tablatura de ${entry.track.name}: ${(err && err.message) || err}`, "error");
+  });
+}
+
+function mtTabRender() {
+  const proj = state.project;
+  const midiName = proj && (proj.artifacts || {}).multitrack_midi;
+  if (!mtEls.box || state.view !== "midi" || !midiName || !mixTracks().length) {
+    if (!midiName || !mixTracks().length) {
+      hide(mtEls.box);
+      mtTabClear();
+      MT.sig = "";
+    }
+    return;
+  }
+  show(mtEls.box, true);
+  const tracks = mtTabTracks();
+  const ti = prTuningInfo();
+  const projSig = `${proj.job_id}:${midiName}`;
+  const sig = `${projSig}:${ti.id}:${ti.maxFrets}:${tracks.map((t) => `${t.index}:${t.note_count}`).join(",")}`;
+  if (sig === MT.sig) {
+    mtTabUpdateTime(mtCurrentSec(), prIsMidiPlaying());
+    return;
+  }
+  if (!MT.sig.startsWith(`${projSig}:`)) MT.open = new Set();  // another song: everything closed again
+  MT.sig = sig;
+  MT.beatMapSig = "";
+  const gen = ++MT.gen;
+  // keep the height while opened scores reload: an emptied list shrinks the page and makes it jump
+  mtEls.list.style.minHeight = `${mtEls.list.offsetHeight}px`;
+  setTimeout(() => { if (gen === MT.gen) mtEls.list.style.minHeight = ""; }, 1500);
+  mtTabClear();
+  hide(mtEls.status);
+  const tuning = (state.tunings || []).find((t) => t.id === ti.id);
+  mtEls.summary.textContent = tracks.length
+    ? `${tracks.length} ${tracks.length === 1 ? "faixa" : "faixas"} · guitarra em ${tuning ? tuning.name : ti.id}`
+    : "";
+  if (!tracks.length) {
+    banner(mtEls.status, "Nenhuma faixa com notas está ativa. Ligue uma faixa (a bateria não tem tablatura).");
+    return;
+  }
+  for (const t of tracks) {
+    const url = projectUrl(`/multitrack/tab/${t.index}?${new URLSearchParams({ tuning: ti.id, max_frets: String(ti.maxFrets) })}`);
+    const color = typeof PianoRoll !== "undefined" ? PianoRoll.trackColor(t.index) : "var(--primary)";
+    const fileName = `${proj.name || "tab"} - ${t.name}.musicxml`;
+    const posBadge = el("span", { class: "mt-tab-pos muted small" });
+    const statusEl = el("div", { class: "status-banner hidden" });
+    const host = el("div", { class: "mt-tab-host" });
+    const barEl = el("div", { class: "mt-cursor-bar" });
+    const noteEl = el("div", { class: "mt-cursor-note hidden" });
+    const beatEl = el("div", { class: "mt-cursor-beat" });
+    const cursorsEl = el("div", { class: "mt-tab-cursors hidden", "aria-hidden": "true" }, barEl, noteEl, beatEl);
+    const wrap = el("div", { class: "mt-tab-wrap", title: "Clique em qualquer compasso para ir até aquele ponto na música" }, host, cursorsEl);
+    const viewport = el("div", { class: "alphatab-viewport" }, wrap);
+    const dlLink = el("a", {
+      class: "mt-tab-dl",
+      href: url,
+      download: fileName,
+      title: "Baixar a tablatura desta faixa (.musicxml)",
+      onclick: (e) => e.stopPropagation(),
+    }, "MusicXML");
+    const section = el("details", { class: "mt-tab", open: MT.open.has(t.index), style: `--tc:${color}` },
+      el("summary", { title: "Clique para ver a tablatura desta faixa" },
+        el("span", { class: "mt-tab-name" }, t.name),
+        el("span", { class: "muted small mt-tab-tuning" }, t.program >= 32 && t.program <= 39 ? "baixo 4 cordas" : "guitarra"),
+        posBadge,
+        dlLink),
+      statusEl,
+      viewport);
+
+    const entry = {
+      track: t,
+      section,
+      statusEl,
+      viewport,
+      wrap,
+      host,
+      cursorsEl,
+      barEl,
+      noteEl,
+      beatEl,
+      posBadge,
+      api: null,
+      index: null,
+      loaded: false,
+      needsResize: false,
+      scrollOnLoad: false,
+      surfX: 0,
+      surfY: 0,
+      wrapOffsetTop: 0,
+      holdScrollUntil: 0,
+      scrolledSysIdx: -1,
+      lastBarIdx: -1,
+      lastBeatKey: "",
+      lastBadge: "",
+    };
+    MT.entries.set(t.index, entry);
+
+    const holdScroll = () => {
+      entry.holdScrollUntil = (typeof performance !== "undefined" ? performance.now() : Date.now()) + 3000;
+      entry.scrolledSysIdx = -1;
+    };
+    viewport.addEventListener("wheel", holdScroll, { passive: true });
+    viewport.addEventListener("touchmove", holdScroll, { passive: true });
+    viewport.addEventListener("mousedown", (e) => {
+      const r = viewport.getBoundingClientRect();
+      if (e.clientX >= r.left + viewport.clientWidth) holdScroll();
+    });
+
+    let downPos = null;
+    wrap.addEventListener("mousedown", (e) => {
+      if (e.button === 0) downPos = { x: e.clientX, y: e.clientY };
+    });
+    wrap.addEventListener("mouseup", (e) => {
+      if (e.button !== 0 || !downPos || !entry.index || !entry.api || typeof TabSync === "undefined") return;
+      const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5;
+      downPos = null;
+      if (moved) return;
+      const surf = entry.host.querySelector(".at-surface") || entry.host;
+      const r = surf.getBoundingClientRect();
+      const sec = TabSync.timeAtPosition(entry.index, entry.api.boundsLookup, e.clientX - r.left, e.clientY - r.top);
+      if (sec === null) return;
+      mtMarkSeek();
+      if (sound.player && sound.player.midi) {
+        sound.player.seek(sound.player.ticksAtSeconds(sec));
+      } else {
+        prUpdateTime(sec, false);
+        mtTabUpdateTime(sec, false, true);
+      }
+    });
+
+    section.addEventListener("toggle", () => {
+      if (section.open) {
+        MT.open.add(t.index);
+        if (!entry.loaded) mtTabLoad(entry, url, gen);
+        else if (entry.needsResize && entry.api) {
+          entry.needsResize = false;
+          entry.scrollOnLoad = true;
+          entry.api.render();
+        } else {
+          entry.holdScrollUntil = 0;
+          mtPlaceTabEntry(entry, mtCurrentSec(), prIsMidiPlaying(), true);
+        }
+      } else {
+        MT.open.delete(t.index);
+      }
+    });
+    mtEls.list.append(section);
+    if (section.open) mtTabLoad(entry, url, gen);
+  }
+  mtTabUpdateTime(mtCurrentSec(), prIsMidiPlaying());
+}
+
+if (mtEls.follow) {
+  mtEls.follow.addEventListener("change", () => {
+    if (mtEls.follow.checked) {
+      for (const entry of MT.entries.values()) {
+        entry.holdScrollUntil = 0;
+        entry.scrolledSysIdx = -1;
+      }
+      mtTabUpdateTime(mtCurrentSec(), prIsMidiPlaying(), true);
+    }
+  });
+}
+
+window.addEventListener("resize", () => {
+  if (state.view !== "midi") return;
+  for (const entry of MT.entries.values()) {
+    if (!entry.section.open && entry.api) entry.needsResize = true;
+  }
+});
 
 // ---------- init ----------
 

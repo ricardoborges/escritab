@@ -15,17 +15,35 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/">
-      <span class="brand-badge">ESCRITAB</span>
-      <h1>Aprenda a música por partes</h1>
-    </a>
+    <div class="topbar-left">
+      <a class="brand" href="#/" title="Projetos">
+        <span class="brand-badge">ESCRITAB</span>
+      </a>
+      <nav class="breadcrumbs" id="breadcrumbs" aria-label="Navegação"></nav>
+    </div>
+    <nav class="mode-switch hidden" id="modeSwitch" aria-label="Modo de estudo">
+      <a class="mode-btn" data-mode="study" href="#/" title="Player da música com as partes (Intro, Verso, Solo...) para estudar uma de cada vez">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg>
+        Player
+      </a>
+      <a class="mode-btn" data-mode="lyrics" href="#/" title="Letra sincronizada com os acordes em cima das sílabas">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+        Letra e cifra
+      </a>
+      <a class="mode-btn" data-mode="harmony" href="#/" title="Tonalidade, campo harmônico e acordes da música">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="1.6" fill="currentColor"/><circle cx="15" cy="12" r="1.6" fill="currentColor"/><circle cx="11" cy="17" r="1.6" fill="currentColor"/></svg>
+        Harmonia <span class="tab-dot hidden" id="tabHarmonyDot" title="Falta analisar (ou analisar de novo)"></span>
+      </a>
+      <a class="mode-btn" data-mode="midi" href="#/" title="Modo DAW: piano roll e instrumentos virtuais de cada faixa do MIDI">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v10M12 4v10M16 4v10M8 14v6M12 14v6M16 14v6"/></svg>
+        MIDI <span class="tab-dot hidden" id="modeMidiDot" title="Falta transcrever o MIDI"></span>
+      </a>
+    </nav>
     <div class="topbar-right">
-      <div id="deviceBadge" class="device-badge">Verificando GPU…</div>
-      <button type="button" id="settingsBtn" class="btn-outline" title="Configurações" aria-label="Configurações">&#9881; Configurações</button>
+      <div id="deviceBadge" class="device-badge">…</div>
+      <button type="button" id="settingsBtn" class="icon-btn" title="Configurações" aria-label="Configurações"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
   </header>
-
-  <nav class="breadcrumbs" id="breadcrumbs" aria-label="Navegação"></nav>
 
   <main class="wizard">
     <!-- ============ PROJETOS ============ -->
@@ -57,13 +75,6 @@
 
     <!-- ============ PROJETO ============ -->
     <section class="view hidden" data-view="project">
-      <div class="view-head">
-        <input type="text" id="projNameInput" class="title-input" maxlength="80" aria-label="Nome do projeto" />
-        <span class="muted" id="projMeta"></span>
-        <label class="inline-ctrl">BPM
-          <input type="number" id="projBpmInput" min="40" max="280" step="0.5" class="num-input" />
-        </label>
-      </div>
       <div id="projectStatus" class="status-banner hidden"></div>
 
       <!-- shown instead of the player while the song is being processed -->
@@ -96,7 +107,7 @@
           </div>
           <div class="tp-lcd" title="Posição na música · compasso.tempo · andamento">
             <div class="lcd-main"><span id="projTime" class="lcd-time">0:00.0</span><span class="lcd-total">/ <span id="projTimeTotal">0:00.0</span></span></div>
-            <div class="lcd-sub"><span><em>Comp</em> <b id="projBarBeat">–</b></span><span><em>BPM</em> <b id="projBpmLcd">–</b></span></div>
+            <div class="lcd-sub"><span><em>Comp</em> <b id="projBarBeat">–</b></span><label class="lcd-edit" title="Andamento da música: clique para corrigir (Enter salva, Esc cancela)"><em>BPM</em> <input type="text" id="projBpmInput" class="lcd-input" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="BPM da música" /></label></div>
           </div>
           <label class="tp-field tp-rate" title="Mais devagar sem mudar o tom da música">
             <span class="tp-label">Velocidade</span>
@@ -270,14 +281,8 @@
         </div>
       </div>
 
-      <div class="tabs" role="tablist" aria-label="Seções do projeto" id="projTabs">
-        <button type="button" role="tab" class="tab" data-tab="parts" id="tab-parts" aria-controls="partsCard">Partes <span class="tab-count" id="tabPartsCount"></span></button>
-        <button type="button" role="tab" class="tab" data-tab="lyrics" id="tab-lyrics" aria-controls="lyricsCard">Letra e cifra</button>
-        <button type="button" role="tab" class="tab" data-tab="harmony" id="tab-harmony" aria-controls="harmonyCard">Harmonia <span class="tab-dot hidden" id="tabHarmonyDot"></span></button>
-        <button type="button" role="tab" class="tab" data-tab="analysis" id="tab-analysis" aria-controls="analysisBox">MIDI <span class="tab-dot hidden" id="tabAnalysisDot"></span></button>
-      </div>
 
-      <div class="card tab-panel" id="lyricsCard" role="tabpanel" aria-labelledby="tab-lyrics" data-tab-panel="lyrics">
+      <div class="card tab-panel" id="lyricsCard" data-tab-panel="lyrics">
         <div class="card-head">
           <h3>Letra e cifra</h3>
           <span class="muted" id="lyricsIntro">Cole a letra: o Whisper descobre quando cada palavra é cantada e os acordes vão em cima das sílabas.</span>
@@ -326,12 +331,26 @@
 
         <div id="lyricsView" class="lyrics-view hidden">
           <div class="lyrics-toolbar">
-            <button type="button" class="btn-primary btn-small" id="sheetPlayBtn">&#9654; Play</button>
-            <span class="mp-time small" id="sheetTime">0:00</span>
-            <span class="lyrics-spacer"></span>
-            <button type="button" class="btn-outline btn-small" id="sheetOptsBtn" aria-expanded="false" aria-controls="sheetOpts" title="Velocidade, filtro por parte, graus, acompanhar">&#9881; Opções <span class="chev" aria-hidden="true">&#9662;</span></button>
-            <button type="button" class="btn-outline btn-small" id="sheetPdfBtn" title="Cifra em preto e branco, acordes em negrito (escolha &quot;Salvar como PDF&quot; na janela de impressão). Segue o filtro de parte e a opção de graus.">&#128196; Exportar PDF</button>
-            <button type="button" class="btn-outline btn-small" id="lyricsEditBtn" title="Mudar a letra, o idioma ou o modelo e alinhar de novo">&#9998; Editar letra</button>
+            <div class="daw-transport mp-transport sheet-transport" role="toolbar" aria-label="Transporte da música">
+              <div class="tp-buttons">
+                <button type="button" class="tp-btn" id="sheetFromStartBtn" aria-label="Do começo" title="Tocar do começo (tecla Home)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 5.8v12.4a1 1 0 0 1-1.55.83L9.2 13.2a1.4 1.4 0 0 1 0-2.4l8.25-5.83A1 1 0 0 1 19 5.8z"/></svg>
+                </button>
+                <button type="button" class="tp-btn tp-play" id="sheetPlayBtn" aria-label="Play" title="Play / Pause (barra de espaço)">
+                  <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6z"/></svg>
+                  <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+                </button>
+                <button type="button" class="tp-btn" id="sheetStopBtn" aria-label="Parar" title="Parar aqui (Play continua deste ponto). Clique de novo para voltar ao começo">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                </button>
+              </div>
+              <div class="tp-lcd" title="Posição na música · acorde que está soando">
+                <div class="lcd-main"><span id="sheetTime" class="lcd-time">0:00</span><span class="lcd-total">/ <span id="sheetTimeTotal">0:00</span></span></div>
+                <div class="lcd-sub"><span><em>Acorde</em> <b id="sheetChordLcd">–</b></span></div>
+              </div>
+              <input type="range" id="sheetSeek" class="tp-slider mp-seek" min="0" max="1000" value="0" step="1" aria-label="Posição na música" />
+              <button type="button" class="tp-btn tp-btn-square" id="sheetOptsBtn" aria-expanded="false" aria-controls="sheetOpts" aria-label="Opções da cifra" title="Opções: velocidade, filtro por parte, graus, acompanhar, exportar PDF, editar letra"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
+            </div>
           </div>
           <div id="sheetOpts" class="sheet-opts hidden">
             <div class="row-inline">
@@ -345,6 +364,10 @@
               <label class="checkbox-row inline-ctrl small"><input type="checkbox" id="sheetNumerals" /><span>Graus no lugar dos acordes</span></label>
               <label class="checkbox-row inline-ctrl small"><input type="checkbox" id="sheetFollow" checked /><span>Acompanhar</span></label>
             </div>
+            <div class="row-inline sheet-opts-actions">
+              <button type="button" class="btn-outline btn-small" id="sheetPdfBtn" title="Cifra em preto e branco, acordes em negrito (escolha &quot;Salvar como PDF&quot; na janela de impressão). Segue o filtro de parte e a opção de graus.">&#128196; Exportar PDF</button>
+              <button type="button" class="btn-outline btn-small" id="lyricsEditBtn" title="Mudar a letra, o idioma ou o modelo e alinhar de novo">&#9998; Editar letra</button>
+            </div>
             <p class="muted small" id="lyricsMeta"></p>
             <p class="muted small">Clique numa linha para ir até ela. Palavras <span class="guess-sample">sublinhadas</span> não foram reconhecidas na voz, e o tempo delas é estimado.</p>
           </div>
@@ -353,16 +376,21 @@
               <strong class="small">Estrutura</strong>
               <span class="muted small" id="songStructureHint"></span>
               <span class="lyrics-spacer"></span>
+              <span class="section-active hidden" id="sectionActive" aria-live="polite">
+                <span class="section-active-dot" aria-hidden="true"></span>
+                <span>Repetindo <strong id="sectionActiveName"></strong></span>
+                <button type="button" class="btn-outline btn-small" id="sectionClearBtn" title="Tirar a seleção e voltar a tocar a música inteira (Esc)">&#10005; Limpar seleção</button>
+              </span>
               <button type="button" class="btn-outline btn-small" id="sectionsToPartsBtn" title="Cria uma parte para cada seção (as que já existem são mantidas)">+ Criar partes</button>
             </div>
             <div id="songStructureList" class="song-structure-list"></div>
           </div>
-          <p id="sheetNoHarmony" class="warn-text small hidden">Analise a harmonia (aba Harmonia) para ver os acordes em cima da letra.</p>
+          <p id="sheetNoHarmony" class="warn-text small hidden">Analise a harmonia (Harmonia, no topo) para ver os acordes em cima da letra.</p>
           <div id="sheet" class="sheet" aria-label="Cifra"></div>
         </div>
       </div>
 
-      <div class="card tab-panel" id="harmonyCard" role="tabpanel" aria-labelledby="tab-harmony" data-tab-panel="harmony">
+      <div class="card tab-panel" id="harmonyCard" data-tab-panel="harmony">
         <div class="card-head">
           <h3>Harmonia</h3>
           <span class="muted">Tonalidade, campo harmônico e acordes detectados automaticamente. É um guia de estudo, não uma cifra exata.</span>
@@ -441,21 +469,112 @@
         </div>
       </div>
 
-      <div class="card tab-panel" id="partsCard" role="tabpanel" aria-labelledby="tab-parts" data-tab-panel="parts">
+      <div class="card tab-panel" id="partsCard" data-tab-panel="parts">
         <div class="card-head"><h3>Partes</h3></div>
         <div id="partList" class="part-list"></div>
         <p id="partEmpty" class="muted">Nenhuma parte ainda. Selecione um trecho na onda acima e dê um nome (Intro, Riff, Solo...).</p>
       </div>
 
-      <div class="card tab-panel" id="analysisBox" role="tabpanel" aria-labelledby="tab-analysis" data-tab-panel="analysis">
-        <div class="card-head"><h3>MIDI</h3><span class="muted" id="analysisSummary"></span></div>
+    </section>
+
+    <!-- ============ MIDI (modo DAW) ============ -->
+    <section class="view hidden" data-view="midi">
+
+      <div id="midiEmpty" class="card midi-empty hidden">
+        <h3>Esta música ainda não tem MIDI</h3>
+        <p class="muted">O Dettato transcreve cada instrumento da música em uma faixa MIDI. Depois disso você pode ouvir cada instrumento isolado com sons virtuais e ler as notas no piano roll.</p>
+        <div class="row-inline">
+          <button type="button" class="btn-primary" id="midiEmptyBtn">Transcrever música inteira</button>
+        </div>
+      </div>
+
+      <div id="mixerBox" class="daw hidden">
+        <div class="daw-head" id="midiPlayer">
+          <div class="daw-transport mp-transport" role="toolbar" aria-label="Transporte dos instrumentos virtuais">
+            <div class="tp-buttons">
+              <button type="button" class="tp-btn" id="mpFromStartBtn" aria-label="Do começo" title="Voltar ao começo (tecla Home)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 5.8v12.4a1 1 0 0 1-1.55.83L9.2 13.2a1.4 1.4 0 0 1 0-2.4l8.25-5.83A1 1 0 0 1 19 5.8z"/></svg>
+              </button>
+              <button type="button" class="tp-btn tp-play" id="mpPlayBtn" aria-label="Play" title="Play / Pause (barra de espaço)">
+                <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6z"/></svg>
+                <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+              </button>
+              <button type="button" class="tp-btn" id="mpStopBtn" aria-label="Parar" title="Parar aqui (Play continua deste ponto). Clique de novo para voltar ao começo">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              </button>
+            </div>
+            <div class="tp-lcd" title="Posição no MIDI · o que está tocando">
+              <div class="lcd-main"><span id="mpTime" class="lcd-time">0:00</span><span class="lcd-total">/ <span id="mpTimeTotal">0:00</span></span></div>
+              <div class="lcd-sub"><span><em>Ouvindo</em> <b id="mpMixLcd">Tudo</b></span></div>
+            </div>
+            <input type="range" id="mpSeek" class="tp-slider mp-seek" min="0" max="1000" value="0" step="1" aria-label="Posição" />
+            <a id="dlFullMid" class="tp-btn tp-btn-square hidden" download aria-label="Baixar .mid" title="Baixar o MIDI completo (.mid)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
+            <button type="button" class="tp-btn tp-btn-square" data-open-settings aria-label="Trocar sons" title="Trocar os sons (SoundFonts)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
+          </div>
+          <p class="muted small daw-sound" id="mpSoundSummary"></p>
+          <div id="mpStatus" class="status-banner hidden"></div>
+        </div>
+
+        <div class="daw-body">
+          <aside class="daw-tracks" aria-label="Faixas do MIDI">
+            <div class="daw-tracks-head">
+              <strong>Faixas</strong>
+              <div class="daw-picks" role="group" aria-label="Atalhos de mixagem">
+                <button type="button" class="nav-btn" data-mix-pick="all" title="Ouvir e mostrar todas as faixas">Tudo</button>
+                <button type="button" class="nav-btn" data-mix-pick="nodrums" title="Silenciar a bateria">Sem bateria</button>
+                <button type="button" class="nav-btn" data-mix-pick="guitar" title="Isolar as guitarras (base e solo)">Guitarras</button>
+              </div>
+            </div>
+            <div id="multitrackTracks" class="daw-track-list"></div>
+            <p class="muted small daw-help"><b>S</b> isola a faixa (Alt+clique: só ela) · <b>M</b> silencia · o olho esconde do piano roll sem silenciar. O piano roll mostra o que você está ouvindo.</p>
+          </aside>
+
+          <div class="daw-roll" id="pianoRollBox">
+            <div class="pr-toolbar">
+              <div class="pr-zoom-btns">
+                <button type="button" class="nav-btn" id="prZoomOutBtn" title="Diminuir zoom horizontal">&minus;</button>
+                <button type="button" class="nav-btn" id="prZoomInBtn" title="Aumentar zoom horizontal">+</button>
+                <button type="button" class="nav-btn" id="prFitPartBtn" title="Enquadrar a parte selecionada (clique numa parte na faixa de partes do piano roll)">&#8596; Trecho</button>
+                <button type="button" class="nav-btn" id="prFitAllBtn" title="Ver a música inteira">&#10530; Tudo</button>
+              </div>
+              <div class="pr-toggles">
+                <label class="checkbox-row small"><input type="checkbox" id="prFollowCheck" checked /><span>Seguir agulha</span></label>
+                <label class="checkbox-row small"><input type="checkbox" id="prScaleCheck" checked /><span>Destacar notas do tom</span></label>
+              </div>
+            </div>
+            <div class="pr-canvas-wrap" id="prCanvasWrap">
+              <canvas id="pianoRollCanvas" aria-label="Piano Roll das faixas que estão tocando"></canvas>
+              <div class="pr-tooltip hidden" id="prTooltip" role="tooltip"></div>
+            </div>
+            <p class="muted small">Passe o mouse sobre uma nota para ver os detalhes e onde tocá-la no braço. Clique numa nota ou tecla para ouvi-la; clique na régua para mudar a posição.</p>
+            <div id="prStatus" class="status-banner hidden"></div>
+          </div>
+        </div>
+      </div>
+
+      <section class="card mt-tabs hidden" id="mtTabBox" aria-labelledby="mtTabTitle">
+        <div class="card-head">
+          <h3 id="mtTabTitle">Tablatura das faixas ativas</h3>
+          <span class="muted small" id="mtTabSummary"></span>
+          <span class="view-head-spacer"></span>
+          <label class="checkbox-row small" title="Rola a tablatura aberta automaticamente acompanhando a música">
+            <input type="checkbox" id="mtTabFollowCheck" checked />
+            <span>Seguir agulha</span>
+          </label>
+        </div>
+        <p class="muted small">Segue a mixagem acima: cada faixa que está tocando e aparece no piano roll tem a sua tablatura (o baixo em 4 cordas). Clique numa faixa para ver e clique em qualquer compasso para ir até aquele ponto. A bateria fica de fora.</p>
+        <div id="mtTabStatus" class="status-banner hidden"></div>
+        <div id="mtTabList" class="mt-tab-list"></div>
+      </section>
+
+      <details class="card midi-process" id="midiProcess">
+        <summary class="card-head"><h3>Processamento</h3><span class="muted" id="analysisSummary"></span></summary>
         <div class="analysis-grid">
           <div class="analysis-item">
             <strong>MIDI completo (Dettato)</strong>
             <p class="muted" id="mtSummary"></p>
             <div class="row-inline">
               <button type="button" class="btn-outline" id="multitrackBtn">Transcrever música inteira</button>
-              <a id="dlFullMid" class="btn-outline hidden" download>Baixar .mid</a>
             </div>
             <label class="checkbox-row">
               <input type="checkbox" id="splitRolesCheck" checked />
@@ -476,75 +595,11 @@
           </div>
         </div>
         <div id="analysisStatus" class="status-banner hidden"></div>
-
-        <div id="mixerBox" class="hidden">
-          <p class="muted top-gap">Instrumentos detectados. M silencia e S deixa só a faixa no player abaixo.</p>
-          <div id="multitrackTracks" class="track-list"></div>
-          <div class="piano-roll-box hidden" id="pianoRollBox">
-            <div class="pr-head">
-              <div>
-                <strong>Piano Roll — aprenda lendo as notas</strong>
-                <span class="muted small">Clique nos instrumentos para combinar cores. Passe o mouse sobre uma nota para ver os detalhes, ou clique nela/na tecla para ouvi-la isolada.</span>
-              </div>
-              <div class="pr-quick-picks" role="group" aria-label="Seleção rápida de instrumentos">
-                <button type="button" class="btn-outline btn-small" data-pr-pick="melodic">Melódicas</button>
-                <button type="button" class="btn-outline btn-small" data-pr-pick="guitar">Guitarras / Solos</button>
-                <button type="button" class="btn-outline btn-small" data-pr-pick="none">Limpar</button>
-              </div>
-            </div>
-            <div class="pr-chips" id="prTrackChips" role="group" aria-label="Instrumentos visíveis no Piano Roll"></div>
-            <div class="pr-toolbar">
-              <div class="pr-zoom-btns">
-                <button type="button" class="btn-outline btn-small" id="prZoomOutBtn" title="Diminuir zoom horizontal">&minus;</button>
-                <button type="button" class="btn-outline btn-small" id="prZoomInBtn" title="Aumentar zoom horizontal">+</button>
-                <button type="button" class="btn-outline btn-small" id="prFitPartBtn" title="Enquadrar a parte selecionada no player">Trecho</button>
-                <button type="button" class="btn-outline btn-small" id="prFitAllBtn" title="Ver a música inteira">Tudo</button>
-              </div>
-              <div class="pr-toggles">
-                <label class="checkbox-row small"><input type="checkbox" id="prFollowCheck" checked /><span>Seguir agulha</span></label>
-                <label class="checkbox-row small"><input type="checkbox" id="prScaleCheck" checked /><span>Destacar notas do tom</span></label>
-              </div>
-            </div>
-            <div class="pr-canvas-wrap" id="prCanvasWrap">
-              <canvas id="pianoRollCanvas" aria-label="Piano Roll multi-instrumento da música"></canvas>
-              <div class="pr-tooltip hidden" id="prTooltip" role="tooltip"></div>
-            </div>
-            <div id="prStatus" class="status-banner hidden"></div>
-          </div>
-          <div class="midi-player hidden" id="midiPlayer">
-            <div class="midi-player-head">
-              <strong>Ouvir com instrumentos virtuais</strong>
-              <span class="muted" id="mpSoundSummary"></span>
-            </div>
-            <div class="daw-transport mp-transport" role="toolbar" aria-label="Transporte dos instrumentos virtuais">
-              <div class="tp-buttons">
-                <button type="button" class="tp-btn tp-play" id="mpPlayBtn" aria-label="Play" title="Play / Pause dos instrumentos virtuais">
-                  <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6z"/></svg>
-                  <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
-                </button>
-                <button type="button" class="tp-btn" id="mpStopBtn" aria-label="Parar" title="Parar e voltar ao início">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-                </button>
-              </div>
-              <div class="tp-lcd" title="Posição no MIDI">
-                <div class="lcd-main"><span id="mpTime" class="lcd-time">0:00</span><span class="lcd-total">/ <span id="mpTimeTotal">0:00</span></span></div>
-              </div>
-              <input type="range" id="mpSeek" class="tp-slider mp-seek" min="0" max="1000" value="0" step="1" aria-label="Posição" />
-              <button type="button" class="tp-btn tp-btn-square" data-open-settings aria-label="Trocar sons" title="Trocar os sons (SoundFonts)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-            </div>
-            <div id="mpStatus" class="status-banner hidden"></div>
-          </div>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- ============ PARTE ============ -->
     <section class="view hidden" data-view="part">
-      <div class="view-head">
-        <input type="text" id="partNameInput" class="title-input" maxlength="60" aria-label="Nome da parte" />
-        <span class="muted" id="partMeta"></span>
-        <button type="button" class="btn-outline btn-small" id="partDeleteBtn">Excluir parte</button>
-      </div>
 
       <div id="partPlayerSentinel" class="player-sentinel" aria-hidden="true"></div>
       <div class="card player-card" id="partPlayerCard">
@@ -580,6 +635,12 @@
               <span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>Repetir trecho</span>
             </label>
             <button type="button" class="tp-btn tp-btn-square tp-gear player-opts-btn" id="partOptsBtn" aria-label="Opções do player" aria-haspopup="dialog" title="Opções do player: contagem antes de tocar, encaixar na batida"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+            <div class="tp-more">
+              <button type="button" class="tp-btn tp-btn-square" id="partMoreBtn" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" title="Mais ações"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
+              <div class="tp-menu hidden" id="partMoreMenu" role="menu">
+                <button type="button" class="tp-menu-item danger" id="partDeleteBtn" role="menuitem">Excluir parte</button>
+              </div>
+            </div>
           </div>
         </div>
         <div id="partWave" class="wave"></div>
@@ -610,7 +671,7 @@
             <span id="partLiveNextNum" class="muted small"></span>
           </div>
         </div>
-        <p id="partHarmonyHint" class="live-hint muted small hidden">Para ver os acordes ao vivo, analise a harmonia na página da música (card "Harmonia").</p>
+        <p id="partHarmonyHint" class="live-hint muted small hidden">Para ver os acordes ao vivo, analise a harmonia em "Harmonia", no topo.</p>
         <details class="advanced">
           <summary>Ajustar os limites do trecho</summary>
           <div class="row-inline top-gap">
@@ -696,7 +757,7 @@
           <label class="checkbox-row"><input type="radio" name="partSource" value="multitrack" /><span>Faixas do MIDI completo</span></label>
           <label class="checkbox-row"><input type="radio" name="partSource" value="stem" /><span>Stem do Demucs</span></label>
         </div>
-        <p id="srcNone" class="status-banner hidden">Este projeto ainda não foi analisado. Volte ao projeto e rode o Dettato ou o Demucs na aba "MIDI".</p>
+        <p id="srcNone" class="status-banner hidden">Este projeto ainda não foi analisado. Abra o modo MIDI do projeto e rode o Dettato ou o Demucs em "Processamento".</p>
 
         <div id="srcMultitrack" class="controls-stack hidden">
           <div class="row-inline" id="trackPicks">
@@ -951,6 +1012,7 @@
 
   <script src="/static/midi_player.js"></script>
   <script src="/static/piano_roll.js"></script>
+  <script src="/static/tab_sync.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -69,6 +70,31 @@ TUNINGS: dict[str, TuningPreset] = {
         is_drop=True,
     ),
 }
+
+
+def _bass_preset(guitar: TuningPreset) -> TuningPreset:
+    """4-string bass an octave below the guitar's 4 lowest strings (standard E -> E1 A1 D2 G2)."""
+    six = guitar.pitches[-6:]
+    pitches = [p - 12 for p in six[:4]]
+    names = [re.sub(r"(\d+)$", lambda m: str(int(m.group(1)) - 1), n) for n in guitar.string_names[-6:][:4]]
+    letters = " ".join(re.sub(r"\d", "", n) for n in names)
+    return TuningPreset(
+        id=f"bass_{guitar.id}", name=f"Baixo 4 cordas ({letters})",
+        pitches=pitches, string_names=names, is_drop=guitar.is_drop,
+    )
+
+
+# Not offered in the guitar tuning picker: used for the bass tracks of the full-song MIDI.
+BASS_TUNINGS: dict[str, TuningPreset] = {f"bass_{k}": _bass_preset(v) for k, v in TUNINGS.items()}
+
+
+def tuning_preset(tuning_id: str) -> TuningPreset:
+    """Guitar or bass preset by id (unknown ids fall back to standard E)."""
+    return TUNINGS.get(tuning_id) or BASS_TUNINGS.get(tuning_id) or TUNINGS["standard_e"]
+
+
+def bass_tuning_id(guitar_tuning_id: str) -> str:
+    return f"bass_{guitar_tuning_id}" if guitar_tuning_id in TUNINGS else "bass_standard_e"
 
 
 class TranscriptionParams(BaseModel):

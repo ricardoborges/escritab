@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import NamedTuple, Sequence
 import xml.etree.ElementTree as ET
 import guitarpro
-from app.models import TUNINGS, TabParams, TabSlice
+from app.models import tuning_preset, TabParams, TabSlice
 from app.pipeline.rhythm import BeatMap, is_triplet_beat
 
 GUITAR_MIDI_PROGRAM = 30  # General MIDI "Distortion Guitar" (0-based)
@@ -335,8 +335,10 @@ def export_musicxml(
     output_path: Path,
     title: str = "EscriTab Transcription",
     beats: Sequence[float] | None = None,
+    part_name: str | None = None,
+    midi_program: int | None = None,
 ) -> Path:
-    preset = TUNINGS.get(params.tuning, TUNINGS["standard_e"])
+    preset = tuning_preset(params.tuning)
     num_strings = len(preset.pitches)
 
     score = ET.Element("score-partwise", version="3.1")
@@ -345,13 +347,14 @@ def export_musicxml(
 
     part_list = ET.SubElement(score, "part-list")
     score_part = ET.SubElement(part_list, "score-part", id="P1")
-    ET.SubElement(score_part, "part-name").text = f"Guitar ({preset.name})"
+    ET.SubElement(score_part, "part-name").text = part_name or f"Guitar ({preset.name})"
     # Without a midi-instrument, players (AlphaTab) fall back to program 0 = piano.
     score_inst = ET.SubElement(score_part, "score-instrument", id="P1-I1")
-    ET.SubElement(score_inst, "instrument-name").text = "Distortion Guitar"
+    ET.SubElement(score_inst, "instrument-name").text = part_name or "Distortion Guitar"
     midi_inst = ET.SubElement(score_part, "midi-instrument", id="P1-I1")
     ET.SubElement(midi_inst, "midi-channel").text = "1"
-    ET.SubElement(midi_inst, "midi-program").text = str(GUITAR_MIDI_PROGRAM + 1)  # MusicXML is 1-based
+    program = GUITAR_MIDI_PROGRAM if midi_program is None else midi_program
+    ET.SubElement(midi_inst, "midi-program").text = str(program + 1)  # MusicXML is 1-based
 
     part = ET.SubElement(score, "part", id="P1")
     measures = _layout_measures(slices, params.bpm, beats=beats)
@@ -493,7 +496,7 @@ def export_gp5(
     title: str = "EscriTab Transcription",
     beats: Sequence[float] | None = None,
 ) -> Path:
-    preset = TUNINGS.get(params.tuning, TUNINGS["standard_e"])
+    preset = tuning_preset(params.tuning)
     num_strings = len(preset.pitches)
     song = guitarpro.models.Song()
     song.title = title
@@ -573,7 +576,7 @@ def export_ascii_tab(
     title: str = "EscriTab Transcription",
     beats: Sequence[float] | None = None,
 ) -> Path:
-    preset = TUNINGS.get(params.tuning, TUNINGS["standard_e"])
+    preset = tuning_preset(params.tuning)
     num_strings = len(preset.pitches)
     max_label_len = max((len(name) for name in preset.string_names), default=2)
     labels = [name.ljust(max_label_len) for name in reversed(preset.string_names)]

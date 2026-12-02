@@ -1,6 +1,6 @@
 from __future__ import annotations
 import itertools
-from app.models import FrettedNote, NoteEvent, TUNINGS, TabParams, TabSlice, TuningPreset
+from app.models import FrettedNote, NoteEvent, tuning_preset, TabParams, TabSlice, TuningPreset
 
 
 StateAssignment = tuple[tuple[int, int, NoteEvent], ...]  # ((string_idx, fret, note), ...)
@@ -211,7 +211,7 @@ def optimize_fretboard(
     notes: list[NoteEvent],
     params: TabParams,
 ) -> tuple[list[TabSlice], dict[str, int]]:
-    preset = TUNINGS.get(params.tuning, TUNINGS["standard_e"])
+    preset = tuning_preset(params.tuning)
     raw_slices = _group_into_time_slices(notes, window_s=0.045)
     if not raw_slices:
         return [], {"transposed_notes": 0, "dropped_notes": 0, "total_slices": 0}

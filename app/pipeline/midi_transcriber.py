@@ -4,12 +4,12 @@ from typing import Sequence
 import librosa
 import numpy as np
 import pretty_midi
-from app.models import NoteEvent, TUNINGS, TranscriptionParams
+from app.models import NoteEvent, tuning_preset, TranscriptionParams
 from app.pipeline import rhythm
 
 
 def _tuning_pitch_bounds(tuning_id: str, max_frets: int = 24) -> tuple[int, int]:
-    preset = TUNINGS.get(tuning_id, TUNINGS["standard_e"])
+    preset = tuning_preset(tuning_id)
     min_pitch = min(preset.pitches)
     max_pitch = max(preset.pitches) + max_frets
     return min_pitch, max_pitch
@@ -176,7 +176,7 @@ def postprocess_notes(
     params: TranscriptionParams,
     beats: Sequence[float] | None = None,
 ) -> tuple[list[NoteEvent], dict[str, int]]:
-    preset = TUNINGS.get(params.tuning, TUNINGS["standard_e"])
+    preset = tuning_preset(params.tuning)
     num_strings = len(preset.pitches)
     min_pitch, max_pitch = _tuning_pitch_bounds(params.tuning, params.max_frets)
     min_len_s = params.minimum_note_length_ms / 1000.0

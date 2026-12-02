@@ -19,7 +19,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from app.models import JobMetadata, NoteEvent, Part, TabParams, TranscriptionParams
+from app.models import JobMetadata, NoteEvent, Part, TUNINGS, TabParams, TranscriptionParams, bass_tuning_id, tuning_preset
 from app.pipeline import dettato_transcriber, harmony, instrumental, lead_transcriber, lyrics, rhythm, scales
 from app.pipeline.audio_cleaner import apply_bandpass_filter, apply_noise_gate, mix_stem_files
 from app.pipeline.exporters import export_ascii_tab, export_gp5, export_musicxml
@@ -28,6 +28,7 @@ from app.pipeline.midi_transcriber import (
     _run_basic_pitch_or_fallback,
     _tuning_pitch_bounds,
     finalize_notes_to_midi,
+    postprocess_notes,
 )
 
 PEAKS_FILE = "peaks.json"
@@ -773,3 +774,50 @@ def generate_part(
     part.artifacts = {"midi": "guitar.mid", "musicxml": "tab.musicxml", "gp5": "tab.gp5", "txt": "tab.txt"}
     part.stats = {**stats, **tab_stats}
     return txt.read_text(encoding="utf-8")
+
+
+# ---------- tab of a whole track of the full-song MIDI (MIDI view) ----------
+
+MT_TABS_DIR = "mt_tabs"
+BASS_PROGRAMS = range(32, 40)  # General MIDI "Bass" family
+
+
+def multitrack_track_tab(job: JobMetadata, job_dir: Path, track_index: int, tuning: str, max_frets: int) -> Path:
+    """MusicXML tab of one (non-drum) track of the full-song MIDI, over the whole song.
+
+    Bass tracks go on a 4-string bass tuned like the guitar. Cached until the MIDI changes."""
+    midi_path = job_dir / job.artifacts.get("multitrack_midi", "full_song.mid")
+    info = next((t for t in job.multitrack or [] if t.index == track_index), None)
+    if info is None or not midi_path.is_file():
+        raise PartError("Faixa não encontrada no MIDI completo.", status=404)
+    if info.is_drum:
+        raise PartError("A bateria não tem tablatura.", status=422)
+    if tuning not in TUNINGS:
+        tuning = "standard_e"
+    max_frets = max(12, min(27, int(max_frets)))
+    is_bass = info.program in BASS_PROGRAMS
+    tun = bass_tuning_id(tuning) if is_bass else tuning
+
+    out = job_dir / MT_TABS_DIR / f"track{track_index}_{tun}_{max_frets}.musicxml"
+    if out.is_file() and out.stat().st_mtime_ns >= midi_path.stat().st_mtime_ns:
+        return out
+
+    notes = dettato_transcriber.notes_from_midi_tracks(midi_path, [track_index])
+    if not notes:
+        raise PartError("Esta faixa não tem notas.", status=422)
+    end = max(float(job.duration or 0.0), max(n.end for n in notes))
+    bmap = rhythm.BeatMap.for_excerpt(job.beats, bpm=job.detected_bpm or 120.0, start=0.0, end=end)
+    beats = list(bmap.beats) if job.beats else None
+    bpm = float(min(300.0, max(30.0, bmap.bpm)))
+    tparams = TranscriptionParams(tuning=tun, max_frets=max_frets, bpm=bpm)
+    cleaned, _ = postprocess_notes(notes, tparams, beats=beats)
+    tab = TabParams(tuning=tun, max_frets=max_frets, bpm=bpm)
+    slices, _ = optimize_fretboard(cleaned, tab)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp")
+    export_musicxml(
+        slices, tab, tmp, title=f"{job.name} — {info.name}", beats=beats,
+        part_name=f"{info.name} · {tuning_preset(tun).name}", midi_program=info.program,
+    )
+    tmp.replace(out)
+    return out

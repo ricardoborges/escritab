@@ -168,6 +168,13 @@ class MidiPlayer {
     this._silenceInaudible();
   }
 
+  /** Replace the whole mix at once (track indices); notes of tracks that went silent stop now. */
+  setMix(muted, soloed) {
+    this.muted = new Set(muted);
+    this.soloed = new Set(soloed);
+    this._silenceInaudible();
+  }
+
   _silenceInaudible() {
     if (this.synth) for (const ch of this.channels.keys()) if (!this._audible(ch)) this.synth.midiAllNotesOff(ch);
     this.onState();
