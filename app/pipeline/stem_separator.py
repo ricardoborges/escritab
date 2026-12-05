@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -8,6 +9,8 @@ from typing import Callable
 import librosa
 import soundfile as sf
 import torch
+
+from app.paths import no_window_kwargs
 
 
 STEM_NAMES_6S = ("guitar", "other", "bass", "drums", "vocals", "piano")
@@ -25,8 +28,9 @@ def _invoke_demucs(
     segment: int,
     progress: Progress | None = None,
 ) -> None:
+    python_exe = os.environ.get("ESCRITAB_PYTHON") or sys.executable
     cmd = [
-        sys.executable,
+        python_exe,
         "-m",
         "demucs.separate",
         "-n",
@@ -40,12 +44,12 @@ def _invoke_demucs(
         str(input_path),
     ]
     if progress is None:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, **no_window_kwargs())
         if proc.returncode != 0:
             raise RuntimeError(f"Demucs failed ({device}, seg={segment}): {proc.stderr}")
         return
     # Demucs draws a tqdm bar on stderr ("  42%|####   | 12.3/29.2"): forward the percentage
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **no_window_kwargs())
     err = bytearray()
     line = bytearray()
     while chunk := proc.stderr.read(256):

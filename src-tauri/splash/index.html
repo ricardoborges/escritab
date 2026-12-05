@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EscriTab — Iniciando</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      /* Quantifier DSP palette (same as app/static/styles.css and VstCam) */
+      --bg: #0d0f13;
+      --card: #181b21;
+      --border: #2a2f38;
+      --text: #e9ecf1;
+      --muted: #9ba1ab;
+      --accent: #f5a524;
+      --accent-2: #ffc14d;
+      --danger: #ff453a;
+    }
+    @font-face {
+      font-family: "Michroma";
+      src: url("fonts/Michroma-Regular.ttf") format("truetype");
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 20%, #1e2229 0%, var(--bg) 65%);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      padding: 2rem;
+      user-select: none;
+    }
+    .splash-card {
+      width: min(560px, 100%);
+      background: linear-gradient(180deg, #1c1f26 0%, var(--card) 45%, #15181d 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem 2.2rem;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 24px 60px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+    }
+    .badge {
+      font-family: "Michroma", "Segoe UI", sans-serif;
+      font-size: 1.25rem;
+      letter-spacing: 0.06em;
+      color: var(--text);
+      line-height: 1;
+    }
+    .badge b, .maker b { font-weight: 400; color: var(--accent); }
+    .maker {
+      margin-left: auto;
+      font-family: "Michroma", "Segoe UI", sans-serif;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .status-line {
+      font-size: 1rem;
+      font-weight: 500;
+      min-height: 1.5rem;
+    }
+    .progress-track {
+      height: 6px;
+      width: 100%;
+      background: #0e1014;
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+    .progress-bar {
+      position: absolute;
+      inset: 0;
+      width: 38%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      animation: slide 1.35s ease-in-out infinite;
+    }
+    body.has-error .progress-bar {
+      animation: none;
+      width: 100%;
+      background: var(--danger);
+    }
+    @keyframes slide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(280%); }
+    }
+    .log-box {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--muted);
+      background: #0e1014;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem 0.85rem;
+      max-height: 150px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+    }
+    .log-box:empty { display: none; }
+    .actions {
+      display: none;
+      gap: 0.65rem;
+      justify-content: flex-end;
+    }
+    body.has-error .actions { display: flex; }
+    button {
+      background: var(--accent);
+      color: #14100a;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+  </style>
+</head>
+<body>
+  <div class="splash-card">
+    <div class="brand-row">
+      <span class="badge">ESCRI<b>TAB</b></span>
+      <span class="maker">Quantifier<b>DSP</b></span>
+    </div>
+    <span class="subtitle">Estúdio local de transcrição e tablatura</span>
+    <div class="status-line" id="statusText">Iniciando o motor de áudio e IA…</div>
+    <div class="progress-track"><div class="progress-bar"></div></div>
+    <pre class="log-box" id="logBox"></pre>
+    <div class="actions">
+      <button type="button" id="retryBtn">Tentar novamente</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const statusEl = document.getElementById("statusText");
+      const logEl = document.getElementById("logBox");
+      const retryBtn = document.getElementById("retryBtn");
+      const tauri = window.__TAURI__;
+      if (!tauri) return;
+
+      function applyState(st) {
+        if (!st) return;
+        if (st.message) statusEl.textContent = st.message;
+        if (Array.isArray(st.logs) && st.logs.length) {
+          logEl.textContent = st.logs.slice(-20).join("\n");
+          logEl.scrollTop = logEl.scrollHeight;
+        }
+        document.body.classList.toggle("has-error", Boolean(st.error));
+        if (st.url && !st.error) {
+          window.location.replace(st.url);
+        }
+      }
+
+      tauri.event.listen("boot-state", (ev) => applyState(ev.payload));
+      tauri.core.invoke("get_boot_state").then(applyState).catch(() => {});
+
+      retryBtn.addEventListener("click", () => {
+        document.body.classList.remove("has-error");
+        statusEl.textContent = "Reiniciando…";
+        tauri.core.invoke("retry_boot").catch(() => {});
+      });
+    })();
+  </script>
+</body>
+</html>

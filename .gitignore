@@ -17,3 +17,10 @@ workspace/
 
 # secrets (Genius API token etc.)
 .env
+
+# Desktop / Tauri build artifacts
+node_modules/
+/bin/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources_bundle/

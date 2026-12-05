@@ -2,8 +2,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+import shutil
 import uuid
 from app.models import JobMetadata
+from app import settings
 
 
 def _sanitize_filename(filename: str) -> str:
@@ -12,7 +14,11 @@ def _sanitize_filename(filename: str) -> str:
 
 
 class JobManager:
-    def __init__(self, workspace_root: Path | str = Path("workspace/jobs")) -> None:
+    def __init__(self, workspace_root: Path | str | None = None) -> None:
+        resolved = settings.effective_jobs_dir() if workspace_root is None else Path(workspace_root)
+        self.set_workspace_root(resolved)
+
+    def set_workspace_root(self, workspace_root: Path | str) -> None:
         self.workspace_root = Path(workspace_root)
         self.workspace_root.mkdir(parents=True, exist_ok=True)
 
@@ -38,6 +44,31 @@ class JobManager:
             job_id=job_id,
             created_at=datetime.now(timezone.utc).isoformat(),
             original_filename=original_filename,
+            input_path=input_file.name,
+            is_isolated_stem=is_isolated_stem,
+        )
+        self.save_job(job)
+        return job
+
+    def create_job_from_file(
+        self,
+        source_path: Path,
+        is_isolated_stem: bool,
+        original_filename: str | None = None,
+    ) -> JobMetadata:
+        job_id = uuid.uuid4().hex[:12]
+        job_dir = self.get_job_dir(job_id)
+        job_dir.mkdir(parents=True, exist_ok=True)
+
+        orig_name = original_filename or source_path.name
+        safe_name = _sanitize_filename(orig_name)
+        input_file = job_dir / f"input_{safe_name}"
+        shutil.copy2(source_path, input_file)
+
+        job = JobMetadata(
+            job_id=job_id,
+            created_at=datetime.now(timezone.utc).isoformat(),
+            original_filename=orig_name,
             input_path=input_file.name,
             is_isolated_stem=is_isolated_stem,
         )

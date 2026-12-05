@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from typing import Any
 
+from app.paths import no_window_kwargs
+
 
 def _nvidia_smi_gpu() -> tuple[str | None, int | None]:
     """Detect an NVIDIA GPU even when the installed PyTorch has no CUDA support."""
@@ -15,7 +17,7 @@ def _nvidia_smi_gpu() -> tuple[str | None, int | None]:
     try:
         out = subprocess.run(
             [exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5, check=True,
+            capture_output=True, text=True, timeout=5, check=True, **no_window_kwargs(),
         ).stdout.strip().splitlines()
         if not out:
             return None, None

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-boot-state"
+description = "Enables the get_boot_state command without any pre-configured scope."
+commands.allow = ["get_boot_state"]
+
+[[permission]]
+identifier = "deny-get-boot-state"
+description = "Denies the get_boot_state command without any pre-configured scope."
+commands.deny = ["get_boot_state"]

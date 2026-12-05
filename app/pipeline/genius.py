@@ -45,7 +45,14 @@ def _read_env_file(path: Path) -> dict[str, str]:
 
 
 def get_token() -> str | None:
-    return os.environ.get("GENIUS_TOKEN_ACCESS") or _read_env_file(ENV_FILE).get("GENIUS_TOKEN_ACCESS") or None
+    from app import settings
+
+    return (
+        os.environ.get("GENIUS_TOKEN_ACCESS")
+        or settings.get_genius_token()
+        or _read_env_file(ENV_FILE).get("GENIUS_TOKEN_ACCESS")
+        or None
+    )
 
 
 def is_configured() -> bool:

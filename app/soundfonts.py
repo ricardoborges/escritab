@@ -17,8 +17,9 @@ _cache: dict[tuple[str, float, int], dict[str, Any]] = {}
 
 
 def soundfont_dirs() -> list[Path]:
-    raw = os.environ.get("ESCRITAB_SOUNDFONTS", "soundfonts")
-    return [Path(p).expanduser() for p in raw.split(os.pathsep) if p.strip()]
+    from app import settings
+
+    return settings.effective_soundfont_dirs()
 
 
 def read_presets(path: Path) -> list[dict[str, Any]]:

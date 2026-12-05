@@ -397,7 +397,7 @@
       const rowH = gridH / (this.maxPitch - this.minPitch + 1), tEnd = this.tStart + gridW / this.pxPerSec;
       ctx.save();
       ctx.scale(this.dpr, this.dpr);
-      ctx.fillStyle = "#0e1117";
+      ctx.fillStyle = "#0d0f13";
       ctx.fillRect(0, 0, w, h);
       withClip(ctx, KEY_W, RULER_H, gridW, gridH, () => {
         this._drawGrid(ctx, gridW, gridH, rowH, tEnd);
@@ -413,10 +413,10 @@
       const useScale = this.highlightScale && this.scalePcs;
       for (let p = this.minPitch; p <= this.maxPitch; p++) {
         const y = RULER_H + (this.maxPitch - p) * rowH, pc = ((p % 12) + 12) % 12;
-        ctx.fillStyle = BLACK_PCS.has(pc) ? "#0a0d12" : "#11161f";
+        ctx.fillStyle = BLACK_PCS.has(pc) ? "#0e1014" : "#14171c";
         ctx.fillRect(KEY_W, y, gridW, rowH + 0.5);
         if (useScale && this.scalePcs.has(pc)) {
-          ctx.fillStyle = pc === this.tonic ? "rgba(245, 158, 11, 0.13)" : "rgba(59, 130, 246, 0.08)";
+          ctx.fillStyle = pc === this.tonic ? "rgba(245, 165, 36, 0.13)" : "rgba(62, 198, 224, 0.07)";
           ctx.fillRect(KEY_W, y, gridW, rowH + 0.5);
         }
         ctx.fillStyle = pc === 0 ? "rgba(255, 255, 255, 0.15)" : "rgba(255, 255, 255, 0.04)";
@@ -452,7 +452,7 @@
       for (const tr of selected) {
         const [sIdx, eIdx] = PianoRoll.visibleNoteRange(tr.notes, tr.maxEndPrefix, this.tStart, tEnd);
         const [cr, cg, cb] = hexRgb(tr.color);
-        const textColor = isLightRgb(cr, cg, cb) ? "#0e1117" : "#ffffff";
+        const textColor = isLightRgb(cr, cg, cb) ? "#0d0f13" : "#ffffff";
         for (let i = sIdx; i < eIdx; i++) {
           const [start, end, pitch, vel] = tr.notes[i];
           if (end < this.tStart || pitch < this.minPitch || pitch > this.maxPitch) continue;
@@ -502,14 +502,14 @@
     }
 
     _drawHint(ctx, cx, cy, text) {
-      ctx.fillStyle = "#8b949e"; ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#9ba1ab"; ctx.font = "500 13px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(text, cx, cy); ctx.textAlign = "left";
     }
 
     _drawRuler(ctx, w, gridW, tEnd) {
-      ctx.fillStyle = "#161b22"; ctx.fillRect(0, 0, w, RULER_H);
-      ctx.fillStyle = "#30363d"; ctx.fillRect(0, RULER_H - 1, w, 1);
+      ctx.fillStyle = "#181b21"; ctx.fillRect(0, 0, w, RULER_H);
+      ctx.fillStyle = "#2a2f38"; ctx.fillRect(0, RULER_H - 1, w, 1);
       withClip(ctx, KEY_W, 0, gridW, RULER_H - 1, () => {
         for (const part of this.parts) {
           if (part.end < this.tStart || part.start > tEnd) continue;
@@ -517,13 +517,13 @@
           const pw = Math.min(w, KEY_W + (part.end - this.tStart) * this.pxPerSec) - x1;
           if (pw < 2) continue;
           const isSel = part.part_id === this.selectedPartId;
-          ctx.fillStyle = isSel ? "rgba(245, 158, 11, 0.28)" : "rgba(59, 130, 246, 0.16)";
+          ctx.fillStyle = isSel ? "rgba(245, 165, 36, 0.28)" : "rgba(62, 198, 224, 0.14)";
           ctx.fillRect(x1, 1, pw, 13);
-          ctx.fillStyle = isSel ? "#f59e0b" : "rgba(96, 165, 250, 0.65)";
+          ctx.fillStyle = isSel ? "#f5a524" : "rgba(62, 198, 224, 0.6)";
           ctx.fillRect(x1, 1, pw, 2); ctx.fillRect(x1, 1, 1, 13);
           if (pw >= 26) {
             withClip(ctx, x1 + 3, 1, pw - 6, 13, () => {
-              ctx.fillStyle = isSel ? "#fde68a" : "#c9d1d9";
+              ctx.fillStyle = isSel ? "#ffd27a" : "#c9ced6";
               ctx.font = "600 9.5px system-ui, -apple-system, sans-serif"; ctx.textBaseline = "middle";
               ctx.fillText(part.name || "", x1 + 4, 8);
             });
@@ -534,7 +534,7 @@
         for (let t = Math.ceil(this.tStart / tickStep) * tickStep; t <= tEnd + 0.001; t += tickStep) {
           const x = Math.round(KEY_W + (t - this.tStart) * this.pxPerSec);
           ctx.fillStyle = "rgba(255, 255, 255, 0.16)"; ctx.fillRect(x, 16, 1, 11);
-          ctx.fillStyle = "#8b949e"; ctx.fillText(fmtClock(t), x + 4, 21);
+          ctx.fillStyle = "#9ba1ab"; ctx.fillText(fmtClock(t), x + 4, 21);
         }
       });
     }
@@ -549,26 +549,26 @@
         for (let p = this.minPitch; p <= this.maxPitch; p++) {
           const y = RULER_H + (this.maxPitch - p) * rowH, pc = ((p % 12) + 12) % 12;
           const isBlack = BLACK_PCS.has(pc), activeColor = activeMap.get(p);
-          ctx.fillStyle = activeColor || (this.hoverPitch === p ? "#3b4656" : isBlack ? "#151a23" : "#28303d");
+          ctx.fillStyle = activeColor || (this.hoverPitch === p ? "#3a414c" : isBlack ? "#16191f" : "#272b33");
           ctx.fillRect(0, y, KEY_W - 1, rowH);
-          if (useScale && pc === this.tonic && !activeColor) { ctx.fillStyle = "#f59e0b"; ctx.fillRect(0, y, 3, rowH); }
-          ctx.fillStyle = "#0e1117"; ctx.fillRect(0, y + rowH - 1, KEY_W, 1);
+          if (useScale && pc === this.tonic && !activeColor) { ctx.fillStyle = "#f5a524"; ctx.fillRect(0, y, 3, rowH); }
+          ctx.fillStyle = "#0d0f13"; ctx.fillRect(0, y + rowH - 1, KEY_W, 1);
           if (rowH >= 5 && (rowH >= 13 || (rowH >= 8 && !isBlack) || pc === 0 || pc === 7)) {
             const light = activeColor && isLightRgb(...hexRgb(activeColor));
-            ctx.fillStyle = light ? "#0e1117" : (activeColor || pc === 0 ? "#ffffff" : "#b1bac4");
+            ctx.fillStyle = light ? "#0d0f13" : (activeColor || pc === 0 ? "#ffffff" : "#b1bac4");
             ctx.font = `${pc === 0 || activeColor ? "700" : "500"} ${Math.min(11, Math.max(8, Math.floor(rowH - 2)))}px system-ui, sans-serif`;
             ctx.textBaseline = "middle";
             ctx.fillText(PianoRoll.noteLabel(p, this.useFlats, false).short, 6, y + rowH / 2 + 0.5);
           }
         }
-        ctx.fillStyle = "#30363d"; ctx.fillRect(KEY_W - 1, RULER_H, 1, h - RULER_H);
+        ctx.fillStyle = "#2a2f38"; ctx.fillRect(KEY_W - 1, RULER_H, 1, h - RULER_H);
       });
     }
 
     _drawPlayhead(ctx, w, h) {
       const x = KEY_W + (this.playheadSec - this.tStart) * this.pxPerSec;
       if (x < KEY_W || x > w) return;
-      ctx.fillStyle = "#fbbf24";
+      ctx.fillStyle = "#3ec6e0";
       ctx.fillRect(Math.round(x) - 1, 0, 2, h);
       ctx.beginPath(); ctx.moveTo(x - 5, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x, 7); ctx.closePath(); ctx.fill();
     }

@@ -1,0 +1,16 @@
+{
+  "name": "escritab-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EscriTab Desktop (Tauri v2 + Python FastAPI/PyTorch sidecar)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "vendor": "powershell -ExecutionPolicy Bypass -File scripts/fetch_vendor.ps1",
+    "prepare:resources": "powershell -ExecutionPolicy Bypass -File scripts/prepare_tauri_resources.ps1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

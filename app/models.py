@@ -238,6 +238,42 @@ class ProjectUpdate(BaseModel):
     detected_bpm: Optional[float] = Field(default=None, gt=20.0, lt=320.0)
 
 
+class ProjectFromPath(BaseModel):
+    """Desktop fast-path: import a local audio file on disk without multipart HTTP upload."""
+    path: str = Field(min_length=1, max_length=1024)
+    name: str = Field(default="", max_length=80)
+    is_isolated_stem: bool = False
+    mode: Literal["dettato", "classic"] = "dettato"
+    playlist_id: str = Field(default="", max_length=40)
+
+
+class Playlist(BaseModel):
+    playlist_id: str
+    name: str = Field(min_length=1, max_length=60)
+    created_at: str
+    job_ids: list[str] = Field(default_factory=list)
+
+
+class PlaylistCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    job_ids: list[str] = Field(default_factory=list)
+
+
+class PlaylistUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    job_ids: Optional[list[str]] = None
+
+
+class PlaylistItemRequest(BaseModel):
+    job_id: str = Field(min_length=1, max_length=40)
+
+
+class SettingsUpdate(BaseModel):
+    workspace_dir: Optional[str] = Field(default=None, max_length=1024)
+    soundfont_dirs: Optional[list[str]] = None
+    genius_token: Optional[str] = Field(default=None, max_length=512)
+
+
 class JobMetadata(BaseModel):
     """A project: one song, analysed once (full-song Dettato MIDI and/or Demucs stems), split into parts."""
     job_id: str

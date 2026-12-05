@@ -66,6 +66,22 @@ On the first transcription, the Dettato weights are downloaded from Hugging Face
 
 ## Running
 
+### Desktop App (Tauri v2)
+
+```powershell
+npm install
+
+# Abrir o EscriTab Desktop em modo de desenvolvimento (usa seu .venv atual)
+npm run dev
+
+# Gerar o instalador Windows (.exe NSIS em src-tauri\target\release\bundle\nsis\)
+npm run build
+```
+
+The installer bundles the Tauri v2 native shell, offline frontend assets (`app/static/vendor/`), a prebuilt `dettato` wheel, `uv.exe`, and `ffmpeg.exe`. On first launch, it automatically provisions Python 3.11 and PyTorch (CUDA 12.8 when an NVIDIA GPU is detected, or lightweight CPU wheels otherwise) inside `%LOCALAPPDATA%\EscriTab`. Workspace, SoundFont folders, and the Genius token can all be configured inside **Configurações** in the UI.
+
+### Browser / Web Mode
+
 ```bash
 uv run python run.py
 ```

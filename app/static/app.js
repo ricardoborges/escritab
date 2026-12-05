@@ -19,7 +19,7 @@ const STEM_LABELS = {
   piano: "Piano",
 };
 const PART_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444", "#84cc16"];
-const DRAFT_COLOR = "rgba(245, 158, 11, 0.28)";
+const DRAFT_COLOR = "rgba(245, 165, 36, 0.28)";
 
 const state = {
   view: null,
@@ -29,6 +29,11 @@ const state = {
   device: "cpu",
   busy: false,
   tunings: [],
+  allProjects: [],
+  playlists: [],
+  activePlaylistId: (typeof sessionStorage !== "undefined" && sessionStorage.getItem("escritab.activePlaylist")) || "",
+  projectSearch: "",
+  assignJob: null,
 };
 let alphaTabApi = null;
 let projWave = null;   // {ws, regions, loop, draft}
@@ -38,15 +43,34 @@ const $ = (id) => document.getElementById(id);
 const els = {
   breadcrumbs: $("breadcrumbs"),
   deviceBadge: $("deviceBadge"),
-  // projects
+  // projects & playlists
   newProjectForm: $("newProjectForm"),
   audioFileInput: $("audioFileInput"),
   fileNameDisplay: $("fileNameDisplay"),
   projectNameInput: $("projectNameInput"),
+  projectPlaylistGroup: $("projectPlaylistGroup"),
+  projectPlaylistSelect: $("projectPlaylistSelect"),
   createProjectBtn: $("createProjectBtn"),
   uploadStatus: $("uploadStatus"),
+  playlistNav: $("playlistNav"),
+  newPlaylistToggleBtn: $("newPlaylistToggleBtn"),
+  newPlaylistForm: $("newPlaylistForm"),
+  newPlaylistInput: $("newPlaylistInput"),
+  cancelNewPlaylistBtn: $("cancelNewPlaylistBtn"),
+  projectsTitleWrap: $("projectsTitleWrap"),
+  projectsSummary: $("projectsSummary"),
+  projectSearchInput: $("projectSearchInput"),
+  deletePlaylistBtn: $("deletePlaylistBtn"),
   projectList: $("projectList"),
   projectEmpty: $("projectEmpty"),
+  playlistAssignDialog: $("playlistAssignDialog"),
+  playlistAssignSub: $("playlistAssignSub"),
+  playlistAssignList: $("playlistAssignList"),
+  playlistAssignNewForm: $("playlistAssignNewForm"),
+  playlistAssignNewInput: $("playlistAssignNewInput"),
+  playlistAssignStatus: $("playlistAssignStatus"),
+  playlistAssignCloseBtn: $("playlistAssignCloseBtn"),
+  playlistAssignDoneBtn: $("playlistAssignDoneBtn"),
   // project
   projBpmInput: $("projBpmInput"),
   projectStatus: $("projectStatus"),
@@ -233,8 +257,25 @@ function setBusy(busy) {
 
 // ---------- routing ----------
 
+const UNASSIGNED_PL = "__unassigned__";
+
+function setActivePlaylist(plId) {
+  state.activePlaylistId = plId || "";
+  try {
+    if (state.activePlaylistId) sessionStorage.setItem("escritab.activePlaylist", state.activePlaylistId);
+    else sessionStorage.removeItem("escritab.activePlaylist");
+  } catch { /* ignore */ }
+}
+
+function activePlaylistHref() {
+  return state.activePlaylistId ? `#/pl/${encodeURIComponent(state.activePlaylistId)}` : "#/";
+}
+
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "pl" && parts[1]) {
+    return { view: "projects", playlistId: decodeURIComponent(parts[1]) };
+  }
   if (parts[0] === "p" && parts[1]) {
     if (parts[2] === "part" && parts[3]) return { view: "part", projectId: parts[1], partId: parts[3] };
     if (parts[2] === "midi") return { view: "midi", projectId: parts[1], partId: null };
@@ -242,7 +283,7 @@ function parseHash() {
     const mode = { letra: "lyrics", harmonia: "harmony" }[parts[2]] || "study";
     return { view: "project", mode, projectId: parts[1], partId: null };
   }
-  return { view: "projects" };
+  return { view: "projects", playlistId: "" };
 }
 
 function navigate(hash) {
@@ -255,11 +296,18 @@ async function route() {
   stopAllAudio();
   try {
     if (r.view === "projects") {
+      setActivePlaylist(r.playlistId || "");
       state.project = null;
       state.partId = null;
       showView("projects");
       await loadProjectList();
       return;
+    }
+    if (!state.playlists.length) {
+      api("/api/playlists").then((pls) => {
+        state.playlists = pls || [];
+        renderBreadcrumbs();
+      }).catch(() => {});
     }
     if (!state.project || state.project.job_id !== r.projectId) {
       banner(els.projectStatus, "Abrindo o projeto...", "busy");
@@ -905,14 +953,53 @@ function playWithCountIn(btn, rate, play) {
   }, (lead + beats * beat) * 1000));
 }
 
+function songHrefInCurrentMode(jobId) {
+  if (state.view === "midi" || state.mode === "midi") return `#/p/${jobId}/midi`;
+  if (state.mode === "lyrics") return `#/p/${jobId}/letra`;
+  if (state.mode === "harmony") return `#/p/${jobId}/harmonia`;
+  return `#/p/${jobId}`;
+}
+
 function renderBreadcrumbs() {
   els.breadcrumbs.innerHTML = "";
   const p = state.project && state.view !== "projects" ? state.project : null;
   const part = p && state.view === "part" ? currentPart() : null;
+  const activePl = state.playlists.find((pl) => pl.playlist_id === state.activePlaylistId) || null;
   els.breadcrumbs.append(p
-    ? el("a", { class: "crumb available", href: "#/" }, "Projetos")
+    ? el("a", { class: "crumb available", href: activePl ? `#/pl/${encodeURIComponent(activePl.playlist_id)}` : "#/" }, "Projetos")
     : el("span", { class: "crumb current", "aria-current": "page" }, "Projetos"));
   if (!p) return;
+
+  if (activePl) {
+    const idx = activePl.job_ids.indexOf(p.job_id);
+    if (idx !== -1) {
+      const prevId = idx > 0 ? activePl.job_ids[idx - 1] : null;
+      const nextId = idx < activePl.job_ids.length - 1 ? activePl.job_ids[idx + 1] : null;
+      els.breadcrumbs.append(
+        el("span", { class: "crumb-sep" }, "›"),
+        el("span", { class: "crumb-pl-nav" },
+          el("a", {
+            class: "crumb available",
+            href: `#/pl/${encodeURIComponent(activePl.playlist_id)}`,
+            title: `Voltar para a playlist "${activePl.name}"`,
+          }, `${activePl.name} (${idx + 1}/${activePl.job_ids.length})`),
+          el("a", {
+            class: `crumb-step-btn${prevId ? "" : " is-disabled"}`,
+            href: prevId ? songHrefInCurrentMode(prevId) : "#/",
+            title: "Música anterior da playlist",
+            "aria-label": "Música anterior da playlist",
+          }, "◀"),
+          el("a", {
+            class: `crumb-step-btn${nextId ? "" : " is-disabled"}`,
+            href: nextId ? songHrefInCurrentMode(nextId) : "#/",
+            title: "Próxima música da playlist",
+            "aria-label": "Próxima música da playlist",
+          }, "▶"),
+        ),
+      );
+    }
+  }
+
   els.breadcrumbs.append(el("span", { class: "crumb-sep" }, "›"));
   const songInfo = `${fmtClock(p.duration, 0)} · ${p.original_filename}`;
   if (part) {
@@ -1037,42 +1124,501 @@ async function loadTunings() {
   for (const t of state.tunings) els.tuningSelect.append(el("option", { value: t.id }, t.name));
 }
 
-// ---------- view: projects ----------
+// ---------- view: projects & playlists ----------
+
+let draggedJobId = null;
 
 async function loadProjectList() {
-  let projects = [];
   try {
-    projects = await api("/api/projects");
+    const [projects, playlists] = await Promise.all([
+      api("/api/projects"),
+      api("/api/playlists").catch(() => []),
+    ]);
+    state.allProjects = projects || [];
+    state.playlists = playlists || [];
   } catch (err) {
     banner(els.uploadStatus, `Erro ao listar os projetos: ${err.message}`, "error");
+    state.allProjects = [];
   }
+
+  // If the selected playlist was deleted, reset to All Songs
+  if (
+    state.activePlaylistId &&
+    state.activePlaylistId !== UNASSIGNED_PL &&
+    !state.playlists.some((pl) => pl.playlist_id === state.activePlaylistId)
+  ) {
+    setActivePlaylist("");
+    if (location.hash.startsWith("#/pl/")) {
+      history.replaceState(null, "", "#/");
+    }
+  }
+  renderProjectsView();
+}
+
+function sumDuration(items) {
+  const total = items.reduce((acc, p) => acc + (Number(p.duration) || 0), 0);
+  return total > 0 ? fmtClock(total, 0) : "";
+}
+
+function syncProjectPlaylistSelect() {
+  if (!els.projectPlaylistSelect || !els.projectPlaylistGroup) return;
+  const hasPls = state.playlists.length > 0;
+  show(els.projectPlaylistGroup, hasPls);
+  const prevManual = els.projectPlaylistSelect.dataset.manual === "1" ? els.projectPlaylistSelect.value : null;
+  els.projectPlaylistSelect.innerHTML = "";
+  els.projectPlaylistSelect.append(el("option", { value: "" }, "Nenhuma"));
+  for (const pl of state.playlists) {
+    els.projectPlaylistSelect.append(el("option", { value: pl.playlist_id }, pl.name));
+  }
+  const activeReal = state.playlists.some((pl) => pl.playlist_id === state.activePlaylistId)
+    ? state.activePlaylistId
+    : "";
+  const targetVal = prevManual !== null && Array.from(els.projectPlaylistSelect.options).some((o) => o.value === prevManual)
+    ? prevManual
+    : activeReal;
+  els.projectPlaylistSelect.value = targetVal;
+}
+
+function renderPlaylistNav() {
+  if (!els.playlistNav) return;
+  els.playlistNav.innerHTML = "";
+  const byId = new Map(state.allProjects.map((p) => [p.job_id, p]));
+  const assignedIds = new Set();
+  for (const pl of state.playlists) {
+    for (const jid of pl.job_ids) assignedIds.add(jid);
+  }
+  const unassignedCount = state.allProjects.filter((p) => !assignedIds.has(p.job_id)).length;
+
+  const makeNavItem = (id, href, label, metaText, allowDrop) => {
+    const active = state.activePlaylistId === id;
+    const item = el("a", {
+      href,
+      class: `playlist-nav-item${active ? " is-active" : ""}`,
+    },
+      el("span", { class: "playlist-nav-name" }, label),
+      el("span", { class: "playlist-nav-meta" }, metaText),
+    );
+    if (allowDrop) {
+      item.addEventListener("dragover", (e) => {
+        if (!draggedJobId) return;
+        e.preventDefault();
+        item.classList.add("is-drop-target");
+      });
+      item.addEventListener("dragleave", () => item.classList.remove("is-drop-target"));
+      item.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        item.classList.remove("is-drop-target");
+        const jid = draggedJobId;
+        draggedJobId = null;
+        if (!jid) return;
+        try {
+          await sendJson("POST", `/api/playlists/${id}/items`, { job_id: jid });
+          await loadProjectList();
+        } catch (err) {
+          banner(els.uploadStatus, `Erro ao adicionar na playlist: ${err.message}`, "error");
+        }
+      });
+    }
+    return item;
+  };
+
+  const allMeta = [String(state.allProjects.length), sumDuration(state.allProjects)].filter(Boolean).join(" · ");
+  els.playlistNav.append(makeNavItem("", "#/", "Todas as músicas", allMeta, false));
+
+  for (const pl of state.playlists) {
+    const songs = pl.job_ids.map((jid) => byId.get(jid)).filter(Boolean);
+    const meta = [String(songs.length), sumDuration(songs)].filter(Boolean).join(" · ");
+    els.playlistNav.append(makeNavItem(pl.playlist_id, `#/pl/${encodeURIComponent(pl.playlist_id)}`, pl.name, meta, true));
+  }
+
+  if (state.playlists.length > 0) {
+    els.playlistNav.append(makeNavItem(UNASSIGNED_PL, `#/pl/${UNASSIGNED_PL}`, "Sem playlist", String(unassignedCount), false));
+  }
+}
+
+async function renamePlaylist(playlistId, newName) {
+  try {
+    await patchJson(`/api/playlists/${playlistId}`, { name: newName });
+    await loadProjectList();
+  } catch (err) {
+    banner(els.uploadStatus, `Erro ao renomear playlist: ${err.message}`, "error");
+  }
+}
+
+async function reorderPlaylistTrack(playlist, fromIndex, toIndex) {
+  if (toIndex < 0 || toIndex >= playlist.job_ids.length || fromIndex === toIndex) return;
+  const ids = [...playlist.job_ids];
+  const [moved] = ids.splice(fromIndex, 1);
+  ids.splice(toIndex, 0, moved);
+  try {
+    await patchJson(`/api/playlists/${playlist.playlist_id}`, { job_ids: ids });
+    await loadProjectList();
+  } catch (err) {
+    banner(els.uploadStatus, `Erro ao reordenar playlist: ${err.message}`, "error");
+  }
+}
+
+async function removeSongFromPlaylist(playlistId, jobId) {
+  try {
+    await sendJson("DELETE", `/api/playlists/${playlistId}/items/${jobId}`);
+    await loadProjectList();
+  } catch (err) {
+    banner(els.uploadStatus, `Erro ao remover da playlist: ${err.message}`, "error");
+  }
+}
+
+function renderProjectsView() {
+  renderPlaylistNav();
+  syncProjectPlaylistSelect();
+
+  const byId = new Map(state.allProjects.map((p) => [p.job_id, p]));
+  const playlistsByJob = new Map();
+  for (const pl of state.playlists) {
+    for (const jid of pl.job_ids) {
+      if (!playlistsByJob.has(jid)) playlistsByJob.set(jid, []);
+      playlistsByJob.get(jid).push(pl);
+    }
+  }
+
+  const activePl = state.playlists.find((pl) => pl.playlist_id === state.activePlaylistId) || null;
+  const isUnassigned = state.activePlaylistId === UNASSIGNED_PL;
+
+  // Filtered base list
+  let baseList = [];
+  if (activePl) {
+    baseList = activePl.job_ids.map((jid) => byId.get(jid)).filter(Boolean);
+  } else if (isUnassigned) {
+    baseList = state.allProjects.filter((p) => !playlistsByJob.has(p.job_id));
+  } else {
+    baseList = [...state.allProjects];
+  }
+
+  // Search filter
+  const q = (state.projectSearch || "").trim().toLowerCase();
+  const visible = q
+    ? baseList.filter((p) =>
+      p.name.toLowerCase().includes(q)
+      || p.original_filename.toLowerCase().includes(q)
+      || (p.parts || []).some((pt) => pt.toLowerCase().includes(q))
+    )
+    : baseList;
+
+  // Heading & summary
+  if (els.projectsTitleWrap) {
+    els.projectsTitleWrap.innerHTML = "";
+    const summaryText = [
+      `${visible.length} música${visible.length === 1 ? "" : "s"}`,
+      sumDuration(visible),
+    ].filter(Boolean).join(" · ");
+
+    if (activePl) {
+      const titleInput = crumbNameInput(
+        activePl.name,
+        60,
+        "Playlist",
+        "Nome da playlist",
+        (name) => renamePlaylist(activePl.playlist_id, name),
+      );
+      els.projectsTitleWrap.append(titleInput);
+    } else {
+      els.projectsTitleWrap.append(
+        el("h2", { class: "panel-title" }, isUnassigned ? "Sem playlist" : "Todas as músicas"),
+      );
+    }
+    els.projectsTitleWrap.append(el("span", { class: "muted small", id: "projectsSummary" }, summaryText));
+  }
+  if (els.deletePlaylistBtn) {
+    show(els.deletePlaylistBtn, Boolean(activePl));
+  }
+
   els.projectList.innerHTML = "";
-  show(els.projectEmpty, projects.length === 0);
-  for (const p of projects) {
+  if (visible.length === 0) {
+    els.projectEmpty.textContent = q
+      ? `Nenhuma música encontrada para "${state.projectSearch.trim()}".`
+      : activePl
+        ? `A playlist "${activePl.name}" ainda está vazia. Use o botão "Playlists" em qualquer música (ou arraste uma música para ela).`
+        : isUnassigned
+          ? "Todas as músicas já estão organizadas em alguma playlist."
+          : "Nenhum projeto ainda. Envie uma música para começar.";
+    show(els.projectEmpty, true);
+    return;
+  }
+  show(els.projectEmpty, false);
+
+  const canReorder = Boolean(activePl) && !q;
+
+  visible.forEach((p, idx) => {
     const badges = [];
     if (p.has_multitrack) badges.push(el("span", { class: "badge" }, "MIDI completo"));
     if (p.has_stems) badges.push(el("span", { class: "badge" }, "stems"));
+    if (!activePl) {
+      for (const pl of playlistsByJob.get(p.job_id) || []) {
+        badges.push(el("span", {
+          class: "playlist-chip",
+          title: `Abrir playlist "${pl.name}"`,
+          onclick: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            navigate(`#/pl/${encodeURIComponent(pl.playlist_id)}`);
+          },
+        }, pl.name));
+      }
+    }
+
     const chips = p.parts.length
       ? el("div", { class: "part-chips" }, ...p.parts.map((n) => el("span", { class: "part-chip" }, n)))
       : el("span", { class: "muted" }, "sem partes ainda");
-    const del = el("button", {
-      type: "button",
-      class: "btn-outline btn-small danger",
-      title: "Excluir projeto",
-      onclick: (e) => {
-        e.preventDefault();
-        deleteProject(p);
-      },
-    }, "Excluir");
-    const card = el("a", { class: "project-card", href: `#/p/${p.job_id}` },
+
+    const actions = el("div", { class: "project-card-actions" });
+    if (canReorder) {
+      actions.append(
+        el("button", {
+          type: "button",
+          class: "btn-outline btn-icon-mini",
+          title: "Subir na playlist",
+          disabled: idx === 0,
+          onclick: (e) => {
+            e.preventDefault();
+            reorderPlaylistTrack(activePl, idx, idx - 1);
+          },
+        }, "↑"),
+        el("button", {
+          type: "button",
+          class: "btn-outline btn-icon-mini",
+          title: "Descer na playlist",
+          disabled: idx === visible.length - 1,
+          onclick: (e) => {
+            e.preventDefault();
+            reorderPlaylistTrack(activePl, idx, idx + 1);
+          },
+        }, "↓"),
+      );
+    }
+
+    actions.append(
+      el("button", {
+        type: "button",
+        class: "btn-outline btn-small",
+        title: "Escolher playlists desta música",
+        onclick: (e) => {
+          e.preventDefault();
+          openPlaylistAssignDialog(p);
+        },
+      }, "Playlists"),
+    );
+
+    if (activePl) {
+      actions.append(
+        el("button", {
+          type: "button",
+          class: "btn-outline btn-small",
+          title: "Remover desta playlist (não apaga o projeto)",
+          onclick: (e) => {
+            e.preventDefault();
+            removeSongFromPlaylist(activePl.playlist_id, p.job_id);
+          },
+        }, "Remover"),
+      );
+    }
+
+    actions.append(
+      el("button", {
+        type: "button",
+        class: "btn-outline btn-small danger",
+        title: "Excluir projeto permanentemente",
+        onclick: (e) => {
+          e.preventDefault();
+          deleteProject(p);
+        },
+      }, "Excluir"),
+    );
+
+    const card = el("a", {
+      class: "project-card",
+      href: `#/p/${p.job_id}`,
+      draggable: "true",
+    },
       el("div", { class: "project-card-head" },
+        activePl ? el("span", { class: "project-track-num" }, String(idx + 1)) : null,
         el("strong", {}, p.name),
         el("span", { class: "muted" }, p.duration ? fmtClock(p.duration, 0) : ""),
         ...badges),
       el("span", { class: "muted small" }, p.original_filename),
-      el("div", { class: "project-card-foot" }, chips, del));
+      el("div", { class: "project-card-foot" }, chips, actions));
+
+    card.addEventListener("dragstart", (e) => {
+      draggedJobId = p.job_id;
+      card.classList.add("is-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "copyMove";
+        e.dataTransfer.setData("text/plain", p.job_id);
+      }
+    });
+    card.addEventListener("dragend", () => {
+      draggedJobId = null;
+      card.classList.remove("is-dragging");
+      card.classList.remove("is-drop-above");
+    });
+
+    if (canReorder) {
+      card.addEventListener("dragover", (e) => {
+        if (!draggedJobId || draggedJobId === p.job_id) return;
+        e.preventDefault();
+        card.classList.add("is-drop-above");
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("is-drop-above"));
+      card.addEventListener("drop", (e) => {
+        e.preventDefault();
+        card.classList.remove("is-drop-above");
+        const fromIdx = activePl.job_ids.indexOf(draggedJobId);
+        draggedJobId = null;
+        if (fromIdx !== -1 && fromIdx !== idx) {
+          reorderPlaylistTrack(activePl, fromIdx, idx);
+        }
+      });
+    }
+
     els.projectList.append(card);
+  });
+}
+
+// ---------- Playlist creation, deletion & song assignment dialog ----------
+
+if (els.newPlaylistToggleBtn && els.newPlaylistForm) {
+  els.newPlaylistToggleBtn.addEventListener("click", () => {
+    const isHidden = els.newPlaylistForm.classList.contains("hidden");
+    show(els.newPlaylistForm, isHidden);
+    if (isHidden && els.newPlaylistInput) {
+      els.newPlaylistInput.value = "";
+      els.newPlaylistInput.focus();
+    }
+  });
+}
+if (els.cancelNewPlaylistBtn && els.newPlaylistForm) {
+  els.cancelNewPlaylistBtn.addEventListener("click", () => show(els.newPlaylistForm, false));
+}
+if (els.newPlaylistForm) {
+  els.newPlaylistForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = (els.newPlaylistInput && els.newPlaylistInput.value || "").trim();
+    if (!name) return;
+    try {
+      const created = await sendJson("POST", "/api/playlists", { name });
+      els.newPlaylistInput.value = "";
+      show(els.newPlaylistForm, false);
+      navigate(`#/pl/${encodeURIComponent(created.playlist_id)}`);
+    } catch (err) {
+      banner(els.uploadStatus, `Erro ao criar playlist: ${err.message}`, "error");
+    }
+  });
+}
+if (els.deletePlaylistBtn) {
+  els.deletePlaylistBtn.addEventListener("click", async () => {
+    const activePl = state.playlists.find((pl) => pl.playlist_id === state.activePlaylistId);
+    if (!activePl) return;
+    if (!confirm(`Excluir a playlist "${activePl.name}"? As músicas continuarão salvas nos seus projetos.`)) return;
+    try {
+      await sendJson("DELETE", `/api/playlists/${activePl.playlist_id}`);
+      setActivePlaylist("");
+      navigate("#/");
+    } catch (err) {
+      banner(els.uploadStatus, `Erro ao excluir playlist: ${err.message}`, "error");
+    }
+  });
+}
+if (els.projectSearchInput) {
+  els.projectSearchInput.addEventListener("input", () => {
+    state.projectSearch = els.projectSearchInput.value;
+    renderProjectsView();
+  });
+}
+if (els.projectPlaylistSelect) {
+  els.projectPlaylistSelect.addEventListener("change", () => {
+    els.projectPlaylistSelect.dataset.manual = "1";
+  });
+}
+
+function renderPlaylistAssignList() {
+  const job = state.assignJob;
+  if (!job || !els.playlistAssignList) return;
+  els.playlistAssignList.innerHTML = "";
+  if (!state.playlists.length) {
+    els.playlistAssignList.append(
+      el("p", { class: "muted small" }, "Nenhuma playlist criada ainda. Crie uma abaixo para adicionar esta música."),
+    );
+    return;
   }
+  for (const pl of state.playlists) {
+    const checked = pl.job_ids.includes(job.job_id);
+    const box = el("input", { type: "checkbox" });
+    box.checked = checked;
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      hide(els.playlistAssignStatus);
+      try {
+        if (box.checked) {
+          await sendJson("POST", `/api/playlists/${pl.playlist_id}/items`, { job_id: job.job_id });
+        } else {
+          await sendJson("DELETE", `/api/playlists/${pl.playlist_id}/items/${job.job_id}`);
+        }
+        await loadProjectList();
+        renderPlaylistAssignList();
+      } catch (err) {
+        box.checked = !box.checked;
+        banner(els.playlistAssignStatus, `Erro: ${err.message}`, "error");
+      } finally {
+        box.disabled = false;
+      }
+    });
+    els.playlistAssignList.append(
+      el("label", { class: "playlist-check-row" },
+        box,
+        el("span", {}, pl.name),
+        el("small", { class: "muted" }, `${pl.job_ids.length}`),
+      ),
+    );
+  }
+}
+
+function openPlaylistAssignDialog(projectItem) {
+  state.assignJob = projectItem;
+  if (els.playlistAssignSub) els.playlistAssignSub.textContent = projectItem.name;
+  if (els.playlistAssignNewInput) els.playlistAssignNewInput.value = "";
+  hide(els.playlistAssignStatus);
+  renderPlaylistAssignList();
+  if (els.playlistAssignDialog) {
+    if (typeof els.playlistAssignDialog.showModal === "function") els.playlistAssignDialog.showModal();
+    else els.playlistAssignDialog.setAttribute("open", "");
+  }
+}
+
+function closePlaylistAssignDialog() {
+  if (els.playlistAssignDialog) els.playlistAssignDialog.close();
+}
+
+if (els.playlistAssignCloseBtn) els.playlistAssignCloseBtn.addEventListener("click", closePlaylistAssignDialog);
+if (els.playlistAssignDoneBtn) els.playlistAssignDoneBtn.addEventListener("click", closePlaylistAssignDialog);
+if (els.playlistAssignDialog) {
+  els.playlistAssignDialog.addEventListener("click", (e) => {
+    if (e.target === els.playlistAssignDialog) closePlaylistAssignDialog();
+  });
+}
+if (els.playlistAssignNewForm) {
+  els.playlistAssignNewForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const job = state.assignJob;
+    const name = (els.playlistAssignNewInput && els.playlistAssignNewInput.value || "").trim();
+    if (!job || !name) return;
+    hide(els.playlistAssignStatus);
+    try {
+      await sendJson("POST", "/api/playlists", { name, job_ids: [job.job_id] });
+      els.playlistAssignNewInput.value = "";
+      await loadProjectList();
+      renderPlaylistAssignList();
+    } catch (err) {
+      banner(els.playlistAssignStatus, `Erro: ${err.message}`, "error");
+    }
+  });
 }
 
 async function deleteProject(p) {
@@ -1099,21 +1645,38 @@ els.projectNameInput.addEventListener("input", () => { delete els.projectNameInp
 
 els.newProjectForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const nativePath = window.escritabSelectedAudioPath || "";
   const file = els.audioFileInput.files[0];
-  if (!file || state.busy) return;
+  if ((!nativePath && !file) || state.busy) return;
+  const chosenPlaylistId = els.projectPlaylistSelect ? els.projectPlaylistSelect.value : "";
   setBusy(true);
   els.createProjectBtn.disabled = true;
-  banner(els.uploadStatus, "Enviando o áudio e detectando o andamento...", "busy");
+  banner(els.uploadStatus, "Importando o áudio e detectando o andamento...", "busy");
   try {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("name", els.projectNameInput.value);
-    form.append("mode", "dettato");
-    const project = await api("/api/projects", { method: "POST", body: form });
+    let project;
+    if (nativePath) {
+      project = await sendJson("POST", "/api/projects/from-path", {
+        path: nativePath,
+        name: els.projectNameInput.value,
+        mode: "dettato",
+        playlist_id: chosenPlaylistId,
+      });
+    } else {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("name", els.projectNameInput.value);
+      form.append("mode", "dettato");
+      form.append("playlist_id", chosenPlaylistId);
+      project = await api("/api/projects", { method: "POST", body: form });
+    }
+    window.escritabSelectedAudioPath = "";
     els.newProjectForm.reset();
     delete els.projectNameInput.dataset.auto;
+    if (els.projectPlaylistSelect) delete els.projectPlaylistSelect.dataset.manual;
     els.fileNameDisplay.textContent = "Arraste um MP3/WAV/FLAC ou clique para selecionar";
     hide(els.uploadStatus);
+    if (chosenPlaylistId) setActivePlaylist(chosenPlaylistId);
+    state.playlists = await api("/api/playlists").catch(() => state.playlists);
     state.project = project;
     state.peaks = null;
     navigate(`#/p/${project.job_id}`);
@@ -1158,9 +1721,9 @@ async function createWave(container, stem, extra = {}) {
   const ws = WaveSurfer.create({
     container,
     height: 120,
-    waveColor: "#3b4a63",
-    progressColor: "#5b8def",
-    cursorColor: "#f59e0b",
+    waveColor: "#3a414c",
+    progressColor: "#f5a524",
+    cursorColor: "#3ec6e0",
     cursorWidth: 2,
     barWidth: 2,
     barGap: 1,
@@ -1780,7 +2343,7 @@ function navDrawOverview() {
   const height = navEls.track.clientHeight;
   if (!peaks || !peaks.length) return;
   navEls.canvasPlayed.style.width = `${width}px`;
-  for (const [canvas, color] of [[navEls.canvas, "#3b4a63"], [navEls.canvasPlayed, "#5b8def"]]) {
+  for (const [canvas, color] of [[navEls.canvas, "#3a414c"], [navEls.canvasPlayed, "#f5a524"]]) {
     const ctx = fitCanvas(canvas, width, height);
     if (!ctx) return;
     ctx.fillStyle = color;
@@ -1839,13 +2402,13 @@ function navDrawRuler(m) {
   // beats (from the analysis), when there is room for them
   const beats = (state.project && state.project.beats) || [];
   if (beats.length > 1 && ((beats[beats.length - 1] - beats[0]) / (beats.length - 1)) * m.pps >= 7) {
-    ctx.fillStyle = "rgba(91, 141, 239, 0.45)";
+    ctx.fillStyle = "rgba(245, 165, 36, 0.45)";
     for (const b of beats) {
       if (b < m.a - 1 || b > m.b + 1) continue;
       ctx.fillRect(Math.round(x(b)), height - 5, 1, 5);
     }
   }
-  ctx.fillStyle = "rgba(139, 148, 158, 0.55)";
+  ctx.fillStyle = "rgba(155, 161, 171, 0.55)";
   for (let t = Math.floor(m.a / minor) * minor; t <= m.b + minor; t += minor) {
     if (t < 0) continue;
     ctx.fillRect(Math.round(x(t)), height - 4, 1, 4);
@@ -1855,16 +2418,16 @@ function navDrawRuler(m) {
   for (let t = Math.floor(m.a / step) * step; t <= m.b + step; t += step) {
     if (t < -1e-6 || t > m.dur + 1e-6) continue;
     const px = Math.round(x(t));
-    ctx.fillStyle = "rgba(139, 148, 158, 0.9)";
+    ctx.fillStyle = "rgba(155, 161, 171, 0.9)";
     ctx.fillRect(px, height - 10, 1, 10);
-    ctx.fillStyle = "#c9d1d9";
+    ctx.fillStyle = "#c9ced6";
     ctx.fillText(rulerLabel(t + 1e-6, step), px + 4, 4);
   }
   // play cursor
   const t = nav.w.ws.getCurrentTime();
   if (t >= m.a && t <= m.b) {
     const px = x(t);
-    ctx.fillStyle = "#f59e0b";
+    ctx.fillStyle = "#3ec6e0";
     ctx.beginPath();
     ctx.moveTo(px - 5, height - 7);
     ctx.lineTo(px + 5, height - 7);
@@ -2013,7 +2576,7 @@ new ResizeObserver(() => {
   navUpdate();
 }).observe(navEls.track);
 
-// ---------- song modes below the sticky player: Player (parts) / Letra e cifra / Harmonia ----------
+// ---------- song modes below the player: Player (parts) / Letra e cifra / Harmonia ----------
 // (#/p/<id>, #/p/<id>/letra, #/p/<id>/harmonia: the same player, one panel each; MIDI is a view of its own)
 
 const MODE_PANELS = { study: "parts", lyrics: "lyrics", harmony: "harmony" };
@@ -2024,19 +2587,11 @@ function showModePanel() {
   for (const panel of document.querySelectorAll("[data-tab-panel]")) show(panel, panel.dataset.tabPanel === name);
 }
 
-// height of the sticky player (the chord sheet fits in what it leaves of the screen)
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty("--player-h", `${playerCard.offsetHeight}px`);
-}).observe(playerCard);
-// the header (breadcrumbs + modes) stays on top: the sticky player sits right under it
+// the header (breadcrumbs + modes) stays on top; the player scrolls with the page
 const subbar = document.querySelector(".topbar");
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--subbar-h", `${subbar.offsetHeight}px`);
 }).observe(subbar);
-// shadow under the player only while it is stuck under that bar
-new IntersectionObserver(([entry]) => {
-  playerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < subbar.offsetHeight);
-}, { rootMargin: `-${subbar.offsetHeight}px 0px 0px 0px` }).observe($("playerSentinel"));
 
 // ---------- project: selected section + loop ----------
 
@@ -2050,7 +2605,7 @@ function partSelection(part) {
 function draftSelection() {
   const r = projWave && projWave.draft;
   if (!r) return null;
-  return { kind: "draft", name: els.draftName.value.trim() || "Novo trecho (sem nome)", start: r.start, end: r.end, color: "#f59e0b" };
+  return { kind: "draft", name: els.draftName.value.trim() || "Novo trecho (sem nome)", start: r.start, end: r.end, color: "#f5a524" };
 }
 
 function setSelection(s) {
@@ -2166,7 +2721,18 @@ async function exportQtab() {
   btn.textContent = "Exportando…";
   banner(els.projectStatus, "Preparando o .qtab para o VstCam (áudio + acordes)...", "busy");
   try {
-    const res = await fetch(projectUrl(`/export.qtab?${params}`));
+    const qtabUrl = projectUrl(`/export.qtab?${params}`);
+    if (typeof window.escritabSaveExport === "function") {
+      const baseName = `${(state.project && state.project.name) || "export"}`.replace(/[\\/:*?"<>|]+/g, "_");
+      const saved = await window.escritabSaveExport(qtabUrl, `${baseName}.qtab`);
+      if (saved === false) {
+        hide(els.projectStatus);
+        return;
+      }
+      hide(els.projectStatus);
+      return;
+    }
+    const res = await fetch(qtabUrl);
     if (!res.ok) {
       let detail = `Erro HTTP ${res.status}`;
       try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
@@ -4886,9 +5452,9 @@ async function renderPartView() {
   fillSourceSelect(els.partSource, preferredStem(part));
   renderSourcePicker(part);
   restorePartSettings(part);
-  renderPartResult(part, null);
   resetScales(part);
   restorePartTab(part);
+  renderPartResult(part, null);
 
   partWave = await createWave(els.partWave, els.partSource.value);
   const w = partWave;
@@ -5350,12 +5916,6 @@ $("tabEmptyBtn").addEventListener("click", () => {
 S.card.addEventListener("toggle", () => {
   if (!S.card.open && !S.card.parentElement.classList.contains("hidden")) S.card.open = true;
 });
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty("--part-player-h", `${partPlayerCard.offsetHeight}px`);
-}).observe(partPlayerCard);
-new IntersectionObserver(([entry]) => {
-  partPlayerCard.classList.toggle("is-stuck", !entry.isIntersecting && entry.boundingClientRect.top < subbar.offsetHeight);
-}, { rootMargin: `-${subbar.offsetHeight}px 0px 0px 0px` }).observe($("partPlayerSentinel"));
 els.partSource.addEventListener("change", () => {
   if (!partWave) return;
   switchSource(partWave, els.partSource.value);
@@ -5420,8 +5980,10 @@ els.partDeleteBtn.addEventListener("click", async () => {
 
 // ---------- tab player (AlphaTab) ----------
 
-// Keep in sync with the <script> tag in index.html (never @latest: a new release can break playback).
-const ALPHATAB_CDN = "https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist";
+// Vendored locally in app/static/vendor/alphatab so EscriTab works 100% offline.
+// Must include window.location.origin because AlphaTab spawns a blob: Web Worker calling importScripts(scriptFile),
+// and relative paths ("/static/...") are invalid inside blob: WorkerGlobalScope in Chromium / WebView2.
+const ALPHATAB_CDN = `${window.location.origin}/static/vendor/alphatab`;
 let tabFontLoaded = null; // SoundFont URL the tab player currently has
 
 /** Load the SoundFont chosen for the tab player if it is not the one already loaded. */
@@ -5437,7 +5999,7 @@ function syncTabFont() {
 
 function initAlphaTab(musicXmlUrl) {
   if (typeof alphaTab === "undefined") {
-    banner(els.tabStatus, "O AlphaTab não carregou (sem internet para baixar do CDN?).", "error");
+    banner(els.tabStatus, "O AlphaTab não carregou.", "error");
     return;
   }
   if (alphaTabApi) {
@@ -5445,9 +6007,11 @@ function initAlphaTab(musicXmlUrl) {
     els.alphaTabContainer.innerHTML = "";
   }
   hide(els.tabStatus);
+  const fullXmlUrl = new URL(musicXmlUrl, window.location.origin).href;
   alphaTabApi = new alphaTab.AlphaTabApi(els.alphaTabContainer, {
     core: {
-      file: musicXmlUrl,
+      file: fullXmlUrl,
+      scriptFile: `${ALPHATAB_CDN}/alphaTab.min.js`,
       fontDirectory: `${ALPHATAB_CDN}/font/`,
     },
     player: {
@@ -5474,6 +6038,7 @@ function initAlphaTab(musicXmlUrl) {
   resetTabLcd();
   alphaTabApi.scoreLoaded.on((score) => {
     $("tabBpmLcd").textContent = score && score.tempo ? Math.round(score.tempo) : "–";
+    if (els.playerSection.offsetParent === null) tabRenderPending = true;
   });
   alphaTabApi.playerStateChanged.on((e) => setTabPlaying(e.state === 1));
   alphaTabApi.playerPositionChanged.on((e) => {
@@ -5703,7 +6268,7 @@ mpEls.reload.addEventListener("click", async () => {
 
 function tabFontUrl() {
   const id = mpEls.tabFont.value;
-  return id ? `/api/soundfonts/${id}` : SONIVOX_URL;
+  return id ? `${window.location.origin}/api/soundfonts/${id}` : SONIVOX_URL;
 }
 
 function mpReset() {
@@ -6381,7 +6946,11 @@ function mtTabLoad(entry, url, gen) {
   banner(status, "Gerando a tablatura...", "busy");
   entry.scrollOnLoad = mtCurrentSec() > 0.05 || prIsMidiPlaying();
   const api = new alphaTab.AlphaTabApi(entry.host, {
-    core: { file: url, fontDirectory: `${ALPHATAB_CDN}/font/` },
+    core: {
+      file: new URL(url, window.location.origin).href,
+      scriptFile: `${ALPHATAB_CDN}/alphaTab.min.js`,
+      fontDirectory: `${ALPHATAB_CDN}/font/`,
+    },
     player: {
       enablePlayer: false,
       playerMode: alphaTab.PlayerMode ? alphaTab.PlayerMode.Disabled : 0,

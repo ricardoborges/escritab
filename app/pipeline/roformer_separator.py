@@ -42,7 +42,9 @@ _lock = threading.Lock()
 
 
 def models_dir() -> Path:
-    return Path(os.environ.get("ESCRITAB_MODELS", "workspace/models")) / "roformer"
+    from app import settings
+
+    return settings.effective_models_dir() / "roformer"
 
 
 def is_available() -> bool:

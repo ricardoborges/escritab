@@ -1,12 +1,19 @@
 from __future__ import annotations
+import mimetypes
 from pathlib import Path
 import re
+
+# Ensure Windows registries with missing/plain .mjs or .wasm mappings never break AlphaTab / FluidSynth workers
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("application/wasm", ".wasm")
 from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from urllib.parse import quote
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from app.job_manager import JobManager
+from app.playlists import PlaylistStore
 import shutil
 from app.models import (
     JobMetadata,
@@ -17,26 +24,37 @@ from app.models import (
     PartCreate,
     PartGenerate,
     PartUpdate,
+    PlaylistCreate,
+    PlaylistItemRequest,
+    PlaylistUpdate,
+    ProjectFromPath,
     ProjectUpdate,
     SeparateRequest,
+    SettingsUpdate,
     TUNINGS,
 )
-from app import projects, qtab
+from app import paths, projects, qtab, settings
 from app.projects import PartError
 from app.pipeline import dettato_transcriber, genius, model_downloads
 from app.pipeline.stem_separator import separate_stems
 from app.system_info import get_compute_info
 from app import soundfonts
 
+AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".m4a"}
 
-def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
+
+def create_app(workspace_root: Path | str | None = None) -> FastAPI:
+    paths.prepend_bundled_bins()
     app = FastAPI(
         title="EscriTab — aprenda a música por partes",
         version="1.0.0",
     )
+    dynamic_workspace = workspace_root is None
     manager = JobManager(workspace_root=workspace_root)
+    playlist_store = PlaylistStore(manager.workspace_root)
     static_dir = Path(__file__).parent / "static"
-    static_dir.mkdir(parents=True, exist_ok=True)
+    if not static_dir.exists():
+        static_dir.mkdir(parents=True, exist_ok=True)
 
     @app.get("/api/tunings")
     def list_tunings():
@@ -45,6 +63,25 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
     @app.get("/api/system")
     def system_info():
         return get_compute_info()
+
+    @app.get("/api/settings")
+    def get_app_settings():
+        return settings.public_settings(genius_effective_token=genius.get_token())
+
+    @app.put("/api/settings")
+    def save_app_settings(req: SettingsUpdate):
+        try:
+            settings.update_settings(
+                workspace_dir=req.workspace_dir,
+                soundfont_dirs=req.soundfont_dirs,
+                genius_token=req.genius_token,
+            )
+            if dynamic_workspace:
+                manager.set_workspace_root(settings.effective_jobs_dir())
+                playlist_store.set_jobs_root(manager.workspace_root)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Não foi possível usar essa pasta: {exc}") from exc
+        return settings.public_settings(genius_effective_token=genius.get_token())
 
     @app.get("/api/downloads")
     def model_downloads_status():
@@ -63,7 +100,8 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
         path = soundfonts.path_for(sf_id)
         if path is None:
             raise HTTPException(status_code=404, detail="SoundFont não encontrada.")
-        path = soundfonts.servable_path(path, Path(workspace_root).parent / "soundfont_cache")
+        cache_dir = manager.workspace_root.parent / "soundfont_cache"
+        path = soundfonts.servable_path(path, cache_dir)
         return FileResponse(path=str(path), media_type="application/octet-stream",
                             headers={"Cache-Control": "max-age=86400"})
 
@@ -103,22 +141,15 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
             for j in manager.list_jobs()
         ]
 
-    @app.post("/api/projects")
-    async def create_project(
-        file: UploadFile = File(...),
-        name: str = Form(""),
-        is_isolated_stem: bool = Form(False),
-        mode: Literal["dettato", "classic"] = Form("dettato"),
-    ):
-        audio_bytes = await file.read()
-        if not audio_bytes:
-            raise HTTPException(status_code=400, detail="Arquivo de áudio vazio.")
-        filename = file.filename or "audio.wav"
-        job = manager.create_job(
-            original_filename=filename, is_isolated_stem=is_isolated_stem, audio_bytes=audio_bytes
-        )
+    def _finalize_new_job(
+        job: JobMetadata,
+        name: str,
+        mode: Literal["dettato", "classic"],
+        is_isolated_stem: bool,
+        playlist_id: str = "",
+    ) -> JobMetadata:
         job.mode = mode
-        job.name = name.strip()[:80] or projects.default_name(filename)
+        job.name = name.strip()[:80] or projects.default_name(job.original_filename)
         job_dir = manager.get_job_dir(job.job_id)
         try:
             projects.analyze_audio(job, job_dir)
@@ -130,7 +161,98 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
                 input_audio_path=job_dir / job.input_path, job_dir=job_dir, is_isolated_stem=True
             )
         manager.save_job(job)
+        if playlist_id.strip():
+            try:
+                playlist_store.add_job(playlist_id.strip(), job.job_id)
+            except FileNotFoundError:
+                pass
         return job
+
+    @app.post("/api/projects")
+    async def create_project(
+        file: UploadFile = File(...),
+        name: str = Form(""),
+        is_isolated_stem: bool = Form(False),
+        mode: Literal["dettato", "classic"] = Form("dettato"),
+        playlist_id: str = Form(""),
+    ):
+        audio_bytes = await file.read()
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Arquivo de áudio vazio.")
+        filename = file.filename or "audio.wav"
+        job = manager.create_job(
+            original_filename=filename, is_isolated_stem=is_isolated_stem, audio_bytes=audio_bytes
+        )
+        return _finalize_new_job(
+            job, name=name, mode=mode, is_isolated_stem=is_isolated_stem, playlist_id=playlist_id
+        )
+
+    @app.post("/api/projects/from-path")
+    def create_project_from_path(req: ProjectFromPath):
+        """Desktop fast-path: import a local audio file on disk without copying bytes over HTTP."""
+        src = Path(req.path).expanduser()
+        if not src.is_file():
+            raise HTTPException(status_code=404, detail="Arquivo de áudio não encontrado no disco.")
+        if src.suffix.lower() not in AUDIO_EXTS:
+            raise HTTPException(status_code=400, detail=f"Formato de arquivo não suportado ({src.suffix}).")
+        if src.stat().st_size == 0:
+            raise HTTPException(status_code=400, detail="Arquivo de áudio vazio.")
+        job = manager.create_job_from_file(source_path=src, is_isolated_stem=req.is_isolated_stem)
+        return _finalize_new_job(
+            job, name=req.name, mode=req.mode, is_isolated_stem=req.is_isolated_stem, playlist_id=req.playlist_id
+        )
+
+    # ---------- playlists ----------
+
+    @app.get("/api/playlists")
+    def list_playlists():
+        valid_ids = {j.job_id for j in manager.list_jobs()}
+        return playlist_store.list_playlists(valid_job_ids=valid_ids)
+
+    @app.post("/api/playlists")
+    def create_playlist(req: PlaylistCreate):
+        valid_ids = {j.job_id for j in manager.list_jobs()}
+        filtered_ids = [jid for jid in req.job_ids if jid in valid_ids]
+        try:
+            return playlist_store.create_playlist(name=req.name, job_ids=filtered_ids)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.patch("/api/playlists/{playlist_id}")
+    def update_playlist(playlist_id: str, req: PlaylistUpdate):
+        filtered_ids: list[str] | None = None
+        if req.job_ids is not None:
+            valid_ids = {j.job_id for j in manager.list_jobs()}
+            filtered_ids = [jid for jid in req.job_ids if jid in valid_ids]
+        try:
+            return playlist_store.update_playlist(playlist_id, name=req.name, job_ids=filtered_ids)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Playlist não encontrada.") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/playlists/{playlist_id}/items")
+    def add_playlist_item(playlist_id: str, req: PlaylistItemRequest):
+        load(req.job_id)  # ensure project exists
+        try:
+            return playlist_store.add_job(playlist_id, req.job_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Playlist não encontrada.") from exc
+
+    @app.delete("/api/playlists/{playlist_id}/items/{job_id}")
+    def remove_playlist_item(playlist_id: str, job_id: str):
+        try:
+            return playlist_store.remove_job(playlist_id, job_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Playlist não encontrada.") from exc
+
+    @app.delete("/api/playlists/{playlist_id}")
+    def delete_playlist(playlist_id: str):
+        try:
+            playlist_store.delete_playlist(playlist_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Playlist não encontrada.") from exc
+        return {"deleted": playlist_id}
 
     @app.get("/api/projects/{project_id}")
     def get_project(project_id: str):
@@ -153,6 +275,7 @@ def create_app(workspace_root: Path | str = Path("workspace/jobs")) -> FastAPI:
     def delete_project(project_id: str):
         _, job_dir = load(project_id)
         shutil.rmtree(job_dir, ignore_errors=True)
+        playlist_store.remove_job_everywhere(project_id)
         return {"deleted": project_id}
 
     @app.get("/api/projects/{project_id}/peaks")

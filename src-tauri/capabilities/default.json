@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for EscriTab main window (splash and local Python server)",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*",
+      "http://localhost:*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "allow-get-boot-state",
+    "allow-retry-boot",
+    "allow-pick-audio-file",
+    "allow-pick-folder",
+    "allow-save-url-to-file",
+    "allow-reveal-path"
+  ]
+}

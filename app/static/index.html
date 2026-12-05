@@ -4,21 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EscriTab — aprenda a música por partes</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png" />
+  <link rel="preload" href="/static/fonts/Michroma-Regular.ttf" as="font" type="font/ttf" crossorigin />
   <link rel="stylesheet" href="/static/styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/alphaTab.min.js"></script>
+  <script src="/static/vendor/alphatab/alphaTab.min.js"></script>
   <!-- waveform + regions for marking the parts of the song -->
-  <script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/wavesurfer.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/plugins/regions.min.js"></script>
+  <script src="/static/vendor/wavesurfer/wavesurfer.min.js"></script>
+  <script src="/static/vendor/wavesurfer/plugins/regions.min.js"></script>
   <!-- FluidSynth (WebAssembly) for the full-song MIDI player -->
-  <script src="https://cdn.jsdelivr.net/npm/js-synthesizer@1.11.0/externals/libfluidsynth-2.4.6.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/js-synthesizer@1.11.0/dist/js-synthesizer.min.js"></script>
+  <script src="/static/vendor/js-synthesizer/externals/libfluidsynth-2.4.6.js"></script>
+  <script src="/static/vendor/js-synthesizer/dist/js-synthesizer.min.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-left">
       <a class="brand" href="#/" title="Projetos">
-        <span class="brand-badge">ESCRITAB</span>
+        <span class="brand-app">ESCRI<b>TAB</b></span>
       </a>
+      <span class="brand-maker" title="Quantifier DSP">Quantifier<b>DSP</b></span>
       <nav class="breadcrumbs" id="breadcrumbs" aria-label="Navegação"></nav>
     </div>
     <nav class="mode-switch hidden" id="modeSwitch" aria-label="Modo de estudo">
@@ -49,24 +52,54 @@
     <!-- ============ PROJETOS ============ -->
     <section class="view hidden" data-view="projects">
       <div class="projects-layout">
-        <form id="newProjectForm" class="card controls-stack">
-          <h2 class="panel-title">Novo projeto</h2>
-          <label class="file-drop" id="fileDropZone">
-            <input type="file" id="audioFileInput" accept=".mp3,.wav,.flac,.ogg,.m4a" required />
-            <span id="fileNameDisplay">Arraste um MP3/WAV/FLAC ou clique para selecionar</span>
-          </label>
-          <div class="control-group">
-            <label for="projectNameInput">Nome da música:</label>
-            <input type="text" id="projectNameInput" maxlength="80" placeholder="Usa o nome do arquivo se ficar vazio" />
+        <div class="controls-stack">
+          <div class="card controls-stack playlists-card">
+            <div class="playlists-card-head">
+              <h2 class="panel-title">Playlists</h2>
+              <button type="button" class="btn-outline btn-small" id="newPlaylistToggleBtn">+ Nova playlist</button>
+            </div>
+            <form id="newPlaylistForm" class="playlist-inline-form hidden">
+              <input type="text" id="newPlaylistInput" maxlength="60" placeholder="Ex.: Repertório Show, Solos…" />
+              <button type="submit" class="btn-primary btn-small">Criar</button>
+              <button type="button" class="btn-outline btn-small" id="cancelNewPlaylistBtn">Cancelar</button>
+            </form>
+            <nav id="playlistNav" class="playlist-nav" aria-label="Playlists"></nav>
           </div>
-          <div class="panel-actions">
-            <button type="submit" class="btn-primary" id="createProjectBtn">Criar projeto &rarr;</button>
-          </div>
-          <div id="uploadStatus" class="status-banner hidden"></div>
-        </form>
+
+          <form id="newProjectForm" class="card controls-stack">
+            <h2 class="panel-title">Novo projeto</h2>
+            <label class="file-drop" id="fileDropZone">
+              <input type="file" id="audioFileInput" accept=".mp3,.wav,.flac,.ogg,.m4a" required />
+              <span id="fileNameDisplay">Arraste um MP3/WAV/FLAC ou clique para selecionar</span>
+            </label>
+            <div class="control-group">
+              <label for="projectNameInput">Nome da música:</label>
+              <input type="text" id="projectNameInput" maxlength="80" placeholder="Usa o nome do arquivo se ficar vazio" />
+            </div>
+            <div class="control-group hidden" id="projectPlaylistGroup">
+              <label for="projectPlaylistSelect">Adicionar na playlist:</label>
+              <select id="projectPlaylistSelect">
+                <option value="">Nenhuma</option>
+              </select>
+            </div>
+            <div class="panel-actions">
+              <button type="submit" class="btn-primary" id="createProjectBtn">Criar projeto &rarr;</button>
+            </div>
+            <div id="uploadStatus" class="status-banner hidden"></div>
+          </form>
+        </div>
 
         <div class="controls-stack">
-          <h2 class="panel-title">Seus projetos</h2>
+          <div class="projects-head">
+            <div class="projects-title-wrap" id="projectsTitleWrap">
+              <h2 class="panel-title" id="projectsPanelTitle">Todas as músicas</h2>
+              <span class="muted small" id="projectsSummary"></span>
+            </div>
+            <div class="projects-head-actions">
+              <input type="search" id="projectSearchInput" class="project-search" placeholder="Buscar música…" aria-label="Buscar música" />
+              <button type="button" class="btn-outline btn-small danger hidden" id="deletePlaylistBtn" title="Exclui apenas a playlist (as músicas continuam salvas)">Excluir playlist</button>
+            </div>
+          </div>
           <div id="projectList" class="project-list"></div>
           <p id="projectEmpty" class="muted hidden">Nenhum projeto ainda. Envie uma música para começar.</p>
         </div>
@@ -90,7 +123,6 @@
         <p id="pipelineNote" class="muted small"></p>
       </div>
 
-      <div id="playerSentinel" class="player-sentinel" aria-hidden="true"></div>
       <div class="card player-card" id="playerCard">
         <div class="daw-transport" role="toolbar" aria-label="Transporte">
           <div class="tp-buttons">
@@ -601,7 +633,6 @@
     <!-- ============ PARTE ============ -->
     <section class="view hidden" data-view="part">
 
-      <div id="partPlayerSentinel" class="player-sentinel" aria-hidden="true"></div>
       <div class="card player-card" id="partPlayerCard">
         <div class="daw-transport" role="toolbar" aria-label="Transporte do trecho">
           <div class="tp-buttons">
@@ -982,9 +1013,41 @@
         </div>
       </fieldset>
 
+      <fieldset class="settings-section">
+        <legend>Pastas e integrações</legend>
+        <div class="controls-stack">
+          <div class="control-group">
+            <label for="cfgWorkspaceDir">Pasta de projetos, stems e cache:</label>
+            <div class="cfg-path-row">
+              <input type="text" id="cfgWorkspaceDir" placeholder="Padrão automático" />
+              <button type="button" class="btn-outline btn-small desktop-only" id="cfgPickWorkspaceBtn">Escolher…</button>
+              <button type="button" class="btn-outline btn-small desktop-only" id="cfgOpenWorkspaceBtn" title="Abrir pasta no Explorer">Abrir</button>
+            </div>
+            <small class="muted" id="cfgWorkspaceHint"></small>
+          </div>
+          <div class="control-group">
+            <label for="cfgSoundfontDirs">Pastas extras de SoundFonts (.sf2 / .sf3):</label>
+            <div class="cfg-path-row">
+              <textarea id="cfgSoundfontDirs" rows="2" placeholder="Uma pasta por linha"></textarea>
+              <div class="cfg-side-btns desktop-only">
+                <button type="button" class="btn-outline btn-small" id="cfgAddSfDirBtn">Adicionar…</button>
+                <button type="button" class="btn-outline btn-small" id="cfgOpenSfDirBtn" title="Abrir primeira pasta no Explorer">Abrir</button>
+              </div>
+            </div>
+          </div>
+          <div class="control-group">
+            <label for="cfgGeniusToken">Token de acesso do Genius (busca de letras):</label>
+            <input type="password" id="cfgGeniusToken" autocomplete="off" placeholder="Deixe em branco para manter o atual" />
+            <small class="muted" id="cfgGeniusHint"></small>
+          </div>
+          <div id="cfgSaveStatus" class="status-banner hidden"></div>
+        </div>
+      </fieldset>
+
       <div class="settings-foot">
         <span class="muted" id="mpFontsHint"></span>
         <button type="button" class="btn-outline btn-small" id="reloadFontsBtn">Recarregar lista</button>
+        <button type="button" class="btn-outline btn-small" id="saveAppSettingsBtn">Salvar pastas/token</button>
         <button type="submit" class="btn-primary">Concluir</button>
       </div>
     </form>
@@ -1010,9 +1073,32 @@
     </div>
   </dialog>
 
+  <dialog id="playlistAssignDialog" class="settings-dialog playlist-assign-dialog" aria-labelledby="playlistAssignTitle">
+    <div class="settings-body">
+      <div class="settings-head">
+        <div>
+          <h2 id="playlistAssignTitle">Playlists da música</h2>
+          <p class="muted small" id="playlistAssignSub"></p>
+        </div>
+        <button type="button" class="btn-outline btn-small" id="playlistAssignCloseBtn" aria-label="Fechar">&#10005;</button>
+      </div>
+      <div id="playlistAssignList" class="playlist-assign-list"></div>
+      <form id="playlistAssignNewForm" class="playlist-inline-form">
+        <input type="text" id="playlistAssignNewInput" maxlength="60" placeholder="Nova playlist com esta música…" />
+        <button type="submit" class="btn-outline btn-small">+ Criar e adicionar</button>
+      </form>
+      <div id="playlistAssignStatus" class="status-banner hidden"></div>
+      <div class="settings-foot">
+        <span class="muted">Uma música pode participar de várias playlists.</span>
+        <button type="button" class="btn-primary" id="playlistAssignDoneBtn">Concluir</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="/static/midi_player.js"></script>
   <script src="/static/piano_roll.js"></script>
   <script src="/static/tab_sync.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/desktop.js"></script>
 </body>
 </html>
